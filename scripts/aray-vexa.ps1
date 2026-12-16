@@ -8,6 +8,8 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+# Sessões filhas do PowerShell 7 herdam um PSModulePath que impede o 5.1 de carregar módulos nativos.
+if ($PSVersionTable.PSEdition -eq 'Desktop') { $env:PSModulePath = "$PSHOME\Modules" }
 $Distro = 'ARAY-Vexa'
 $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $ProjectLinux = '/mnt/' + $RepoRoot.Substring(0, 1).ToLowerInvariant() + $RepoRoot.Substring(2).Replace('\', '/')

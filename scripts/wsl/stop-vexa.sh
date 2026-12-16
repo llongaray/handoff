@@ -8,5 +8,5 @@ docker compose --env-file "$vexa/deploy/compose/.env" -p aray-vexa-stt \
 docker compose --env-file "$vexa/deploy/compose/.env" -p aray-vexa \
   -f "$vexa/deploy/compose/docker-compose.yml" \
   -f "$vexa/deploy/compose/docker-compose.aray-limits.yml" down --remove-orphans
-systemctl stop docker.service
+systemctl stop docker.socket docker.service
 echo 'Vexa parado; volumes persistentes preservados.'
