@@ -1,0 +1,50 @@
+[app]
+local_user = "Leonardo"
+language = "pt"
+reports_root = "reunioes"
+database = "data/meetings.sqlite3"
+capture_authorization_required = true
+
+[capture]
+backend = "process"
+process_name = "ms-teams"
+loopback_fallback = false
+microphone_id = "default"
+sample_rate = 16000
+channels = 1
+chunk_seconds = 20
+read_timeout_ms = 300
+silence_rms_threshold = 0.004
+retain_audio = false
+
+[transcription]
+model = "base"
+device = "cpu"
+compute_type = "int8"
+cpu_threads = 2
+beam_size = 1
+language = "pt"
+initial_prompt = "Avansat, Zabbix, Grafana, Moovsec, VisionBot, SIGA, Docker, Kubernetes, PostgreSQL, MongoDB, Redis, Kafka, Nginx, Oracle Cloud, SSL, TLS, API, VPN, Firewall, SSH, DNS, SMTP, Active Directory, Windows Server, Linux, NOC, infraestrutura"
+local_files_only = false
+
+[analysis]
+codex_enabled = false
+model = ""
+reasoning_effort = "low"
+report_interval_seconds = 180
+decisions_interval_seconds = 300
+request_timeout_seconds = 120
+max_retries = 3
+external_processing_authorized = false
+
+[retention]
+keep_transcripts = true
+keep_reports = true
+delete_temp_audio_on_stop = true
+
+[vexa]
+base_url = "http://127.0.0.1:18056"
+bot_name = "Codex - Assistente IA"
+poll_interval_seconds = 3
+timeout_seconds = 15
+# Opcional: defina aliases de rótulos Vexa com [vexa.speaker_names].

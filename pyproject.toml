@@ -1,0 +1,29 @@
+[build-system]
+requires = ["setuptools>=75"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "aray-meeting-assistant"
+version = "0.0.1"
+description = "Assistente local para transcrição autorizada e relatórios incrementais de reuniões."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+  "capture-system-or-process-audio==1.4.2",
+  "faster-whisper==1.2.1",
+  "av>=11,<19",
+  "numpy>=1.26,<3",
+]
+
+[project.optional-dependencies]
+mcp = ["mcp>=1.26,<2"]
+
+[project.scripts]
+meeting = "aray_meeting.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]

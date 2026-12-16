@@ -2,6 +2,7 @@
 .env
 .env.*
 !.env.example
+config/meeting.toml
 auth.json
 credentials.json
 *.pem
@@ -13,6 +14,7 @@ credentials.json
 # Ambientes, caches e artefatos Python
 .venv/
 venv/
+.python/
 __pycache__/
 *.py[cod]
 .pytest_cache/
@@ -61,3 +63,6 @@ models/*
 *.swp
 Thumbs.db
 Desktop.ini
+
+# Código upstream usado apenas na implantação local do Vexa
+vendor/vexa/

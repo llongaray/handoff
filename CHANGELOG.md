@@ -1,0 +1,16 @@
+# Changelog
+
+## [0.0.2] - 2026-12-16
+
+- Priorizado Vexa self-hosted e pausado o desenvolvimento do mecanismo WASAPI.
+- Adicionado adaptador REST e worker incremental com persistência/relatórios existentes.
+- Adicionado controle de bot Teams com nome visível, confirmação e gravação desabilitada.
+- Configurado Vexa MCP para Codex e Claude Code com referência a variável, sem armazenar token.
+- Separadas as variáveis de chave do MCP (`ARAY_VEXA_MCP_API_KEY`, escopo bot) e do worker local (`ARAY_VEXA_API_KEY`, escopos bot/tx); documentada autorização específica para leitura de transcrições.
+- Registradas limitações de CPU, versão do Docker WSL e riscos upstream.
+- Validados 17 testes sintéticos; Faster-Whisper base CPU INT8 medido em fixture sintética (RTF 0,134, pico de working set 285,7 MB).
+
+## [0.0.1] - Em desenvolvimento
+
+- Inicialização do repositório e exclusão preventiva de segredos, reuniões, áudio, bancos e logs.
+- Implementação incremental do núcleo local em andamento.
