@@ -1,0 +1,18 @@
+services:
+  transcription-api:
+    ports: !override
+      - "127.0.0.1:28083:80"
+    networks: !override
+      - vexa
+    cpus: 0.10
+    mem_limit: 256m
+  transcription-worker-1:
+    networks: !override
+      - vexa
+    cpus: 1.25
+    mem_limit: 2g
+
+networks:
+  vexa:
+    external: true
+    name: aray-vexa_vexa

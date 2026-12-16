@@ -43,8 +43,9 @@ keep_reports = true
 delete_temp_audio_on_stop = true
 
 [vexa]
-base_url = "http://127.0.0.1:18056"
+base_url = "http://127.0.0.1:28056"
 bot_name = "Codex - Assistente IA"
+language = "pt"
 poll_interval_seconds = 3
 timeout_seconds = 15
 # Opcional: defina aliases de rótulos Vexa com [vexa.speaker_names].

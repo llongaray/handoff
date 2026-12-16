@@ -11,7 +11,8 @@ DEFAULTS: dict[str, Any] = {
     "transcription": {"model": "base", "device": "cpu", "compute_type": "int8", "cpu_threads": 2, "beam_size": 1, "language": "pt", "initial_prompt": "Avansat, Zabbix, Grafana, Moovsec, VisionBot, SIGA, Docker, Kubernetes, PostgreSQL, MongoDB, Redis, Kafka, Nginx, Oracle Cloud, SSL, TLS, API, VPN, Firewall, SSH, DNS, SMTP, Active Directory, Windows Server, Linux, NOC, infraestrutura", "local_files_only": False},
     "analysis": {"codex_enabled": False, "model": "", "reasoning_effort": "low", "report_interval_seconds": 180, "decisions_interval_seconds": 300, "request_timeout_seconds": 120, "max_retries": 3, "external_processing_authorized": False},
     "retention": {"keep_transcripts": True, "keep_reports": True, "delete_temp_audio_on_stop": True},
-    "vexa": {"base_url": "http://127.0.0.1:18056", "bot_name": "Codex - Assistente IA",
+    "vexa": {"base_url": "http://127.0.0.1:28056", "bot_name": "Codex - Assistente IA",
+             "language": "pt",
              "poll_interval_seconds": 3, "timeout_seconds": 15, "speaker_names": {}},
 }
 

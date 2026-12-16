@@ -161,11 +161,12 @@ class VexaAdapterTests(unittest.TestCase):
     def test_bot_request_forces_transcription_without_recording(self) -> None:
         client = VexaClient(api_key="fixture-only")
         with patch.object(client, "_request", return_value={"meeting_id": 42}) as request:
-            result = client.start_bot("https://teams.microsoft.com/meeting/fixture", "Codex - Assistente IA")
+            result = client.start_bot("https://teams.microsoft.com/meeting/fixture", "Codex - Assistente IA", "pt")
         self.assertEqual("42", str(result["meeting_id"]))
         body = request.call_args.args[2]
         self.assertTrue(body["transcribe_enabled"])
         self.assertFalse(body["recording_enabled"])
+        self.assertEqual(body["language"], "pt")
         self.assertEqual("Codex - Assistente IA", body["bot_name"])
 
     def test_only_completed_segments_are_mapped_and_drafts_are_ignored(self) -> None:

@@ -2,7 +2,7 @@
   "mcpServers": {
     "vexa": {
       "type": "http",
-      "url": "${ARAY_VEXA_MCP_URL:-http://127.0.0.1:18056/mcp}",
+      "url": "${ARAY_VEXA_MCP_URL:-http://127.0.0.1:28056/mcp}",
       "headers": {
         "Authorization": "Bearer ${ARAY_VEXA_MCP_API_KEY}"
       }

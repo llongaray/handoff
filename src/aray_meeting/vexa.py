@@ -40,7 +40,7 @@ def validate_teams_url(url: str) -> str:
 class VexaClient:
     """Cliente REST local-first para o gateway público documentado do Vexa."""
 
-    def __init__(self, base_url: str = "http://127.0.0.1:18056", api_key: str | None = None,
+    def __init__(self, base_url: str = "http://127.0.0.1:28056", api_key: str | None = None,
                  timeout: float = 15.0):
         self.base_url = base_url.rstrip("/")
         self.api_key = api_key if api_key is not None else os.environ.get("ARAY_VEXA_API_KEY", "")
@@ -76,12 +76,12 @@ class VexaClient:
             raise VexaError("Formato inesperado na resposta do Vexa")
         return value
 
-    def start_bot(self, meeting_url: str, bot_name: str) -> dict[str, Any]:
+    def start_bot(self, meeting_url: str, bot_name: str, language: str = "pt") -> dict[str, Any]:
         url = validate_teams_url(meeting_url)
         # Sem credentials para áudio e sem persistência de gravação. O nome identifica o bot.
         result = self._request("POST", "/bots", {
             "platform": "teams", "meeting_url": url, "bot_name": bot_name,
-            "transcribe_enabled": True, "recording_enabled": False,
+            "language": language, "transcribe_enabled": True, "recording_enabled": False,
         })
         if not result.get("meeting_id"):
             raise VexaError("O Vexa não retornou o identificador do registro da reunião")

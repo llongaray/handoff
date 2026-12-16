@@ -186,7 +186,7 @@ def _dispatch(args: argparse.Namespace) -> int:
             if config["analysis"]["codex_enabled"] and config["analysis"]["external_processing_authorized"]:
                 answer = input("Autoriza enviar o texto desta reunião ao Codex, com possível processamento externo? [s/N]: ").strip().casefold()
                 codex_authorized = answer in {"s", "sim", "y", "yes"}
-            response = client.start_bot(args.url, bot_name.strip())
+            response = client.start_bot(args.url, bot_name.strip(), str(config["vexa"].get("language", "pt")))
             external_id = str(response["meeting_id"])
             title = (args.title or response.get("title") or "Reunião Microsoft Teams").strip()
             meeting = service.start_meeting(title, "vexa", authorization="confirmed")

@@ -1,0 +1,49 @@
+services:
+  redis:
+    cpus: 0.15
+    mem_limit: 256m
+  postgres:
+    cpus: 0.30
+    mem_limit: 512m
+  storage:
+    cpus: 0.15
+    mem_limit: 256m
+  storage-init:
+    cpus: 0.20
+    mem_limit: 384m
+  admin-api:
+    cpus: 0.35
+    mem_limit: 640m
+  runtime:
+    cpus: 0.25
+    mem_limit: 512m
+    environment:
+      RUNTIME_BOT_CPU: "0.65"
+      RUNTIME_BOT_MEMORY_MB: "1792"
+      RUNTIME_AGENT_WORKER_CPU: "0.35"
+      RUNTIME_AGENT_WORKER_MEMORY_MB: "768"
+  agent-api:
+    cpus: 0.25
+    mem_limit: 512m
+  meeting-api:
+    cpus: 0.30
+    mem_limit: 512m
+  gateway:
+    cpus: 0.15
+    mem_limit: 256m
+  flows-api:
+    cpus: 0.15
+    mem_limit: 384m
+  flows-mailbox:
+    cpus: 0.10
+    mem_limit: 256m
+  flows-worker:
+    cpus: 0.15
+    mem_limit: 384m
+  mcp:
+    ports: !override []
+    cpus: 0.15
+    mem_limit: 384m
+  terminal:
+    cpus: 0.20
+    mem_limit: 512m
