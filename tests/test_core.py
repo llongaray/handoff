@@ -149,6 +149,15 @@ class PrivacyAndAnalysisTests(unittest.TestCase):
         self.assertEqual(30, retry_delay(20))
 
 
+class EvidenceQuoteTests(unittest.TestCase):
+    def test_quoted_evidence_is_accepted_but_invented_evidence_is_not(self) -> None:
+        from aray_meeting.analysis import _validated_items
+        permitted = {1: "Ficou decidido aumentar o pool."}
+        quoted = {"segment_ids": [1], "evidence": "“Ficou decidido aumentar o pool.”"}
+        invented = {"segment_ids": [1], "evidence": "“Ficou decidido trocar o banco.”"}
+        self.assertEqual([quoted], _validated_items([quoted, invented], permitted))
+
+
 class VexaAdapterTests(unittest.TestCase):
     def test_teams_url_validation_rejects_non_teams_and_plain_http(self) -> None:
         self.assertEqual("https://teams.microsoft.com/l/meetup-join/fixture",

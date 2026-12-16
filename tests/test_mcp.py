@@ -1,0 +1,48 @@
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from aray_meeting import mcp_server
+from aray_meeting.config import load_config
+from aray_meeting.domain import TranscriptSegment
+from aray_meeting.service import MeetingService
+
+
+def call(name, **arguments):
+    reply = mcp_server.handle({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                               "params": {"name": name, "arguments": arguments}})
+    return reply["result"]["isError"], reply["result"]["content"][0]["text"]
+
+
+class McpServerTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        root = Path(temporary.name)
+        patcher = patch.object(mcp_server, "ROOT", root)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        service = MeetingService(root, load_config(root))
+        meeting = service.start_meeting("Fixture MCP", "vexa", "synthetic")
+        service.add_segment(TranscriptSegment(meeting.id, "teams", 1, 2, "senha: abc123 no SIGA", "Alfa"))
+        service.close()
+
+    def test_content_requires_consent_and_is_sanitized(self):
+        failed, text = call("consultar_discussao")
+        self.assertTrue(failed)
+        self.assertNotIn("SIGA", text)
+        call("autorizar_analise_externa", autorizado_pelo_usuario=True)
+        failed, text = call("consultar_discussao")
+        self.assertFalse(failed)
+        self.assertIn("SIGA", text)
+        self.assertNotIn("abc123", text)
+
+    def test_passive_is_default_and_other_modes_need_authorization(self):
+        self.assertIn("Modo passivo", call("falar", texto="oi")[1])
+        self.assertTrue(call("definir_modo", modo="interativo")[0])
+        self.assertFalse(call("definir_modo", modo="assistido", autorizado_pelo_usuario=True)[0])
+        self.assertIn("não está homologada", call("falar", texto="oi")[1])
+
+    def test_join_without_authorization_is_refused(self):
+        self.assertTrue(call("entrar_reuniao", url="https://teams.microsoft.com/meet/1")[0])

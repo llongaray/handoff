@@ -157,7 +157,7 @@ class CodexAnalyzer:
             command.append("-")
             try:
                 result = subprocess.run(
-                    command, input=prompt, text=True, capture_output=True,
+                    command, input=prompt, text=True, encoding="utf-8", errors="replace", capture_output=True,
                     timeout=int(self.config.get("request_timeout_seconds", 120)),
                     check=False, env=_codex_environment(),
                 )
@@ -196,7 +196,9 @@ def _validated_items(items: Any, permitted: dict[int, str]) -> list[dict[str, An
         if (not isinstance(ids, list) or not ids or not isinstance(evidence, str)
                 or not evidence.strip() or any(not isinstance(i, int) or i not in permitted for i in ids)):
             continue
-        quote = " ".join(evidence.casefold().split())
+        quote = " ".join(evidence.casefold().split()).strip(" \"'“”‘’«»…")
+        if not quote:
+            continue
         source = " ".join(" ".join(permitted[i] for i in ids).casefold().split())
         if quote not in source:
             continue
