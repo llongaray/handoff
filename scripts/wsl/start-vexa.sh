@@ -2,7 +2,7 @@
 set -euo pipefail
 
 vexa=/opt/aray-vexa
-project=/mnt/c/Users/Leonardo/Projects/ARAY-Meeting-Assistant
+project="$(cd "$(dirname "$(readlink -f "$0")")/../.." && pwd)"
 
 systemctl start docker.service
 docker compose --env-file "$vexa/deploy/compose/.env" -p aray-vexa \

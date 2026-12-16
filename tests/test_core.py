@@ -160,7 +160,8 @@ class VexaAdapterTests(unittest.TestCase):
 
     def test_bot_request_forces_transcription_without_recording(self) -> None:
         client = VexaClient(api_key="fixture-only")
-        with patch.object(client, "_request", return_value={"meeting_id": 42}) as request:
+        # Formato real do POST /bots no v0.12.28: o identificador vem em "id".
+        with patch.object(client, "_request", return_value={"id": 42, "status": "requested"}) as request:
             result = client.start_bot("https://teams.microsoft.com/meeting/fixture", "Codex - Assistente IA", "pt")
         self.assertEqual("42", str(result["meeting_id"]))
         body = request.call_args.args[2]
@@ -197,6 +198,39 @@ class VexaAdapterTests(unittest.TestCase):
     def test_vexa_poll_backoff_is_capped(self) -> None:
         self.assertEqual(3, poll_delay(0))
         self.assertEqual(60, poll_delay(20))
+
+    def test_stop_request_waits_for_final_segments_before_consolidating(self) -> None:
+        temporary = tempfile.TemporaryDirectory()
+        root = Path(temporary.name)
+        service = MeetingService(root, copy_config())
+        meeting = service.start_meeting("Fixture saída", "vexa", "synthetic")
+        service.store.save_integration(meeting.id, "vexa", "fixture-record", "teams",
+                                       "fixture-native-id", "stopping")
+        from aray_meeting import vexa_worker
+
+        class FakeClient:
+            polls = 0
+
+            def __init__(self, *args, **kwargs):
+                pass
+
+            def transcript(self, _record_id):
+                FakeClient.polls += 1
+                texts = ["primeiro trecho", "trecho final"][:FakeClient.polls]
+                return ({}, [VexaTranscript(f"s{i}", i * 2.0, i * 2.0 + 1, text, None, "pt", None)
+                             for i, text in enumerate(texts)])
+
+            def meeting(self, _record_id):
+                return {"status": "completed" if FakeClient.polls >= 2 else "stopping"}
+
+        with patch.object(vexa_worker, "VexaClient", FakeClient), patch.object(vexa_worker.time, "sleep"):
+            result = vexa_worker.worker_main(root, meeting.id)
+        try:
+            self.assertEqual(0, result)
+            self.assertEqual(2, len(service.store.all_segments(meeting.id)))
+        finally:
+            service.close()
+            temporary.cleanup()
 
     def test_synthetic_vexa_worker_persists_transcript_and_finalizes_reports(self) -> None:
         temporary = tempfile.TemporaryDirectory()

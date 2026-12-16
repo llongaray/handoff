@@ -34,6 +34,8 @@ def build_parser() -> argparse.ArgumentParser:
     join.add_argument("--url", required=True, help="URL HTTPS da reunião Teams")
     join.add_argument("--name", help="Nome visível do bot (padrão: Codex - Assistente IA)")
     join.add_argument("--title", help="Título local para os relatórios da reunião")
+    join.add_argument("--confirmo-autorizacao", dest="authorized", action="store_true",
+                      help="Declara que o usuário confirmou a autorização desta reunião e do bot")
     sub.add_parser("vexa-status", help="Mostrar estado do bot e da transcrição Vexa")
     sub.add_parser("vexa-stop", help="Solicitar que o bot Vexa saia e consolide os relatórios")
     for name in ("pause", "resume", "stop", "status", "devices", "config", "report", "tasks", "doctor", "history", "simulate", "benchmark"):
@@ -97,6 +99,15 @@ def _interactive(parser: argparse.ArgumentParser) -> int:
             print(f"Erro: {exc}")
 
 
+def _ask(prompt: str) -> str:
+    """Pergunta interativa; sem terminal (agente ou pipe) a resposta é sempre negativa."""
+    try:
+        return input(prompt).strip().casefold()
+    except EOFError:
+        print()
+        return ""
+
+
 def _new_service() -> tuple[MeetingService, dict[str, Any]]:
     config = load_config(PROJECT_ROOT)
     return MeetingService(PROJECT_ROOT, config), config
@@ -138,7 +149,7 @@ def _dispatch(args: argparse.Namespace) -> int:
             if meeting is None:
                 print("Ainda não há relatórios.")
                 return 1
-            directory = ReportWriter(PROJECT_ROOT).meeting_dir(meeting)
+            directory = service.refresh(meeting.id)
             print(directory)
             for item in sorted(directory.glob("*.md")):
                 print(f"- {item.name}")
@@ -174,7 +185,8 @@ def _dispatch(args: argparse.Namespace) -> int:
                     return 0
                 raise RuntimeError("Já existe uma reunião ativa ou pausada neste projeto")
             print("O bot aparecerá no Teams com nome visível e aguardará a admissão no lobby. O áudio não será gravado; a transcrição será processada no Vexa self-hosted local.")
-            answer = input("Você confirma que a reunião está autorizada e que o organizador permite o bot? [s/N]: ").strip().casefold()
+            answer = "s" if args.authorized else _ask(
+                "Você confirma que a reunião está autorizada e que o organizador permite o bot? [s/N]: ")
             if answer not in {"s", "sim", "y", "yes"}:
                 print("Bot não enviado.")
                 return 1
@@ -184,13 +196,15 @@ def _dispatch(args: argparse.Namespace) -> int:
             client = VexaClient(config["vexa"]["base_url"], timeout=float(config["vexa"]["timeout_seconds"]))
             codex_authorized = False
             if config["analysis"]["codex_enabled"] and config["analysis"]["external_processing_authorized"]:
-                answer = input("Autoriza enviar o texto desta reunião ao Codex, com possível processamento externo? [s/N]: ").strip().casefold()
+                answer = _ask("Autoriza enviar o texto desta reunião ao Codex, com possível processamento externo? [s/N]: ")
                 codex_authorized = answer in {"s", "sim", "y", "yes"}
             response = client.start_bot(args.url, bot_name.strip(), str(config["vexa"].get("language", "pt")))
             external_id = str(response["meeting_id"])
             title = (args.title or response.get("title") or "Reunião Microsoft Teams").strip()
             meeting = service.start_meeting(title, "vexa", authorization="confirmed")
-            service.store.save_integration(meeting.id, "vexa", external_id, "teams", None, "requested",
+            native_id = response.get("native_meeting_id")
+            service.store.save_integration(meeting.id, "vexa", external_id, "teams",
+                                           str(native_id) if native_id else None, "requested",
                                            codex_authorized=codex_authorized)
             try:
                 pid = spawn_worker(PROJECT_ROOT, meeting.id)
@@ -254,6 +268,8 @@ def _dispatch(args: argparse.Namespace) -> int:
             service.store.save_integration(meeting.id, "vexa", integration["external_id"],
                                            integration["platform"], integration.get("native_id"), "stopping",
                                            codex_authorized=bool(integration.get("codex_authorized")))
+            if not worker_is_running(PROJECT_ROOT):
+                spawn_worker(PROJECT_ROOT, meeting.id)
             print("Saída solicitada; o worker buscará os segmentos finais e consolidará os relatórios.")
             return 0
         print("Comando não reconhecido. Consulte meeting --help.")

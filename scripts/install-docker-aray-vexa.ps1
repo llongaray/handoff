@@ -1,9 +1,10 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param()
 
 $ErrorActionPreference = 'Stop'
 $distro = 'ARAY-Vexa'
-$scriptPath = '/mnt/c/Users/Leonardo/Projects/ARAY-Meeting-Assistant/scripts/wsl/install-docker.sh'
+$repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+$scriptPath = '/mnt/' + $repoRoot.Substring(0, 1).ToLowerInvariant() + $repoRoot.Substring(2).Replace('\', '/') + '/scripts/wsl/install-docker.sh'
 
 $names = @(wsl.exe --list --quiet | ForEach-Object { ([string]$_).Replace([string][char]0, '').Trim() } | Where-Object { $_ })
 if ($names -notcontains $distro) { throw "A distro $distro não está registrada; nenhuma instalação de Docker executada." }

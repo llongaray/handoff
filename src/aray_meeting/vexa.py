@@ -83,9 +83,11 @@ class VexaClient:
             "platform": "teams", "meeting_url": url, "bot_name": bot_name,
             "language": language, "transcribe_enabled": True, "recording_enabled": False,
         })
-        if not result.get("meeting_id"):
+        # O meeting-api v0.12.28 devolve o registro com "id"; "meeting_id" é aceito por compatibilidade.
+        record_id = result.get("id") or result.get("meeting_id")
+        if not record_id:
             raise VexaError("O Vexa não retornou o identificador do registro da reunião")
-        return result
+        return {**result, "meeting_id": record_id}
 
     def meeting(self, record_id: str | int) -> dict[str, Any]:
         return self._request("GET", f"/meetings/{urllib.parse.quote(str(record_id), safe='')}")

@@ -3,9 +3,7 @@
     "vexa": {
       "type": "http",
       "url": "${ARAY_VEXA_MCP_URL:-http://127.0.0.1:28056/mcp}",
-      "headers": {
-        "Authorization": "Bearer ${ARAY_VEXA_MCP_API_KEY}"
-      }
+      "headersHelper": "powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File scripts/vexa-mcp-headers.ps1"
     }
   }
 }

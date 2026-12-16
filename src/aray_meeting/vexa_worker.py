@@ -20,6 +20,7 @@ from .vexa import VexaClient, VexaError, poll_delay
 
 
 logger = logging.getLogger("aray_meeting.vexa_worker")
+STOP_GRACE_SECONDS = 90
 
 
 def spawn_worker(project_root: Path, meeting_id: str) -> int:
@@ -63,6 +64,7 @@ def worker_main(project_root: Path, meeting_id: str) -> int:
         next_report = int(config["analysis"]["report_interval_seconds"])
         next_decisions = int(config["analysis"]["decisions_interval_seconds"])
         failures = 0
+        stopping_since: float | None = None
         _write_worker_status(root, meeting_id, "conectando ao Vexa", 0)
 
         while True:
@@ -77,9 +79,14 @@ def worker_main(project_root: Path, meeting_id: str) -> int:
                 remote_status = str(details.get("status") or record.get("status") or "active")
                 native_id = details.get("native_meeting_id") or record.get("native_meeting_id") or integration.get("native_id")
                 platform = details.get("platform") or record.get("platform") or "teams"
+                terminal = remote_status in {"completed", "failed", "evicted", "stopped", "cancelled", "canceled"}
+                # Relê: vexa-stop pode ter gravado "stopping" durante as chamadas HTTP.
+                stopping = service.store.integration(meeting_id)["status"] == "stopping"
+                if stopping and stopping_since is None:
+                    stopping_since = time.monotonic()
                 service.store.save_integration(meeting_id, "vexa", integration["external_id"],
                                                str(platform), str(native_id) if native_id else None,
-                                               remote_status,
+                                               "stopping" if stopping and not terminal else remote_status,
                                                codex_authorized=bool(integration.get("codex_authorized")))
                 for item in segments:
                     speaker = item.speaker.strip() if item.speaker and item.speaker.strip() else "PARTICIPANTE NÃO IDENTIFICADO"
@@ -103,15 +110,18 @@ def worker_main(project_root: Path, meeting_id: str) -> int:
                             service.store.enqueue_analysis(meeting_id, latest, latest, "consolidation")
                         next_decisions = elapsed + int(config["analysis"]["decisions_interval_seconds"])
                 _write_worker_status(root, meeting_id, remote_status, service.store.totals(meeting_id)["segments"])
-                if remote_status in {"completed", "failed", "evicted", "stopped", "cancelled", "canceled"}:
+                if terminal:
                     break
-                if integration.get("status") == "stopping":
+                # Após pedir a saída, aguarda o Vexa confirmar os segmentos finais (teto de 90 s).
+                if stopping_since is not None and time.monotonic() - stopping_since > STOP_GRACE_SECONDS:
                     break
                 time.sleep(max(1.0, float(config["vexa"]["poll_interval_seconds"])))
             except VexaError as exc:
                 failures += 1
                 _write_worker_status(root, meeting_id, "Vexa indisponível", service.store.totals(meeting_id)["segments"])
                 logger.warning("Falha temporária no worker Vexa (%s)", str(exc))
+                if failures >= 3 and service.store.integration(meeting_id)["status"] == "stopping":
+                    break
                 time.sleep(poll_delay(failures))
 
         _write_worker_status(root, meeting_id, "consolidando", service.store.totals(meeting_id)["segments"])

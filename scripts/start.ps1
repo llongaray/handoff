@@ -1,4 +1,4 @@
-param([Parameter(Mandatory=$true)][string]$Name)
+﻿param([Parameter(Mandatory=$true)][string]$Name)
 $ErrorActionPreference = 'Stop'
 $projectRoot = Split-Path -Parent $PSScriptRoot
 $python = Join-Path $projectRoot '.venv\Scripts\python.exe'

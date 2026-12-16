@@ -1,4 +1,4 @@
-$ErrorActionPreference = 'Stop'
+﻿$ErrorActionPreference = 'Stop'
 $secretPath = Join-Path $PSScriptRoot '..\data\vexa-mcp-token.dpapi'
 $secretPath = [IO.Path]::GetFullPath($secretPath)
 if (!(Test-Path -LiteralPath $secretPath -PathType Leaf)) {

@@ -48,7 +48,11 @@ def _bullets(items: list[Any], empty: str = "Nenhum item registrado.") -> str:
         elif isinstance(item, dict):
             description = item.get("description") or item.get("text") or "Item sem descrição"
             evidence = item.get("evidence")
-            lines.append(f"- {description}" + (f" — {evidence}" if evidence else ""))
+            certainty = item.get("certainty")
+            details = "; ".join(f"{label}: {item[key]}" for key, label in
+                                (("responsible", "responsável"), ("due", "prazo")) if item.get(key))
+            lines.append("- " + (f"[{certainty}] " if certainty else "") + str(description)
+                         + (f" ({details})" if details else "") + (f" — {evidence}" if evidence else ""))
         else:
             lines.append(f"- {item}")
     return "\n".join(lines)

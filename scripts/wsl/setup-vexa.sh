@@ -2,7 +2,7 @@
 set -euo pipefail
 
 repo="/opt/aray-vexa"
-project="/mnt/c/Users/Leonardo/Projects/ARAY-Meeting-Assistant"
+project="$(cd "$(dirname "$(readlink -f "$0")")/../.." && pwd)"
 expected_commit="f1a62fbbdfd2c98cb162582d82c31fe8102acc89"
 
 if [[ ! -d "$repo/.git" ]]; then

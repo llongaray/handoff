@@ -1,10 +1,10 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param()
 
 $ErrorActionPreference = 'Stop'
 $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $Distro = 'ARAY-Vexa'
-$LinuxProject = '/mnt/c/Users/Leonardo/Projects/ARAY-Meeting-Assistant'
+$LinuxProject = '/mnt/' + $RepoRoot.Substring(0, 1).ToLowerInvariant() + $RepoRoot.Substring(2).Replace('\', '/')
 $VexaPath = '/opt/aray-vexa'
 
 function Invoke-Wsl([string[]]$WslArgs) {
@@ -86,9 +86,20 @@ Invoke-Wsl @('/usr/bin/bash', '-lc', $composeStt) | Out-Null
 $disableSignal = "$LinuxProject/scripts/wsl/disable-capture-signal.sh"
 Invoke-Wsl @('/usr/bin/bash', $disableSignal) | Out-Null
 
+# "codex mcp add -c" não persiste o helper; a chave é gravada na seção do servidor em config.toml.
 $mcpHelper = Join-Path $RepoRoot 'scripts\vexa-mcp-headers.ps1'
-$helperArgument = "mcp_servers.vexa.http_headers_helper=`"powershell.exe -NoProfile -ExecutionPolicy Bypass -File $mcpHelper`""
-& codex mcp add vexa --url http://127.0.0.1:28056/mcp -c $helperArgument
+& codex mcp add vexa --url http://127.0.0.1:28056/mcp
 if ($LASTEXITCODE -ne 0) { throw 'A instalação concluiu, mas a configuração Codex MCP falhou.' }
+$codexHome = if ($env:CODEX_HOME) { $env:CODEX_HOME } else { Join-Path $env:USERPROFILE '.codex' }
+$codexConfig = Join-Path $codexHome 'config.toml'
+$helperLine = "http_headers_helper = 'powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File `"$mcpHelper`"'"
+$lines = [Collections.Generic.List[string]][IO.File]::ReadAllLines($codexConfig)
+$section = $lines.IndexOf('[mcp_servers.vexa]')
+if ($section -lt 0) { throw 'Seção [mcp_servers.vexa] não encontrada na configuração do Codex.' }
+for ($n = $section + 1; $n -lt $lines.Count -and !$lines[$n].StartsWith('['); $n++) {
+    if ($lines[$n] -match '^\s*(http_headers_helper|bearer_token_env_var)\s*=') { $lines.RemoveAt($n); $n-- }
+}
+$lines.Insert($section + 1, $helperLine)
+[IO.File]::WriteAllLines($codexConfig, $lines, [Text.UTF8Encoding]::new($false))
 
 Write-Output 'Instalação concluída. As chaves foram criptografadas por DPAPI e protegidas por ACL do usuário; nenhum segredo foi exibido.'

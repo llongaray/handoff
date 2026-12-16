@@ -1,7 +1,7 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param(
     [Parameter(Mandatory, Position = 0)]
-    [ValidateSet('start', 'stop', 'status', 'join', 'leave', 'tasks')]
+    [ValidateSet('start', 'stop', 'status', 'join', 'leave', 'bot', 'tasks', 'report')]
     [string]$Action,
     [Parameter(Position = 1, ValueFromRemainingArguments)]
     [string[]]$Arguments = @()
@@ -10,13 +10,23 @@ param(
 $ErrorActionPreference = 'Stop'
 $Distro = 'ARAY-Vexa'
 $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
-$ProjectLinux = '/mnt/c/Users/Leonardo/Projects/ARAY-Meeting-Assistant'
+$ProjectLinux = '/mnt/' + $RepoRoot.Substring(0, 1).ToLowerInvariant() + $RepoRoot.Substring(2).Replace('\', '/')
 function Invoke-WslRoot([string[]]$WslArgs) {
     & wsl.exe -d $Distro -u root -- @WslArgs
     if ($LASTEXITCODE -ne 0) { throw "Comando WSL falhou ($LASTEXITCODE)." }
 }
 
+# O WSL encerra a distro (e com ela o Docker) poucos segundos após o último wsl.exe.
+# Um único processo oculto a mantém ativa entre "start" e "stop".
+function Get-VexaKeepAlive {
+    Get-CimInstance Win32_Process -Filter "Name='wsl.exe'" |
+        Where-Object { $_.CommandLine -match '-d\s+ARAY-Vexa\b.*\bsleep\s+infinity' }
+}
+
 function Start-VexaStack {
+    if (!(Get-VexaKeepAlive)) {
+        Start-Process -FilePath 'wsl.exe' -WindowStyle Hidden -ArgumentList @('-d', $Distro, '--exec', '/usr/bin/sleep', 'infinity')
+    }
     Invoke-WslRoot @('/usr/bin/bash', "$ProjectLinux/scripts/wsl/start-vexa.sh")
 }
 
@@ -28,6 +38,7 @@ switch ($Action) {
     }
     'stop' {
         Invoke-WslRoot @('/usr/bin/bash', "$ProjectLinux/scripts/wsl/stop-vexa.sh")
+        Get-VexaKeepAlive | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -Confirm:$false -ErrorAction SilentlyContinue }
     }
     'status' {
         $runningDistros = @(wsl.exe --list --running --quiet | ForEach-Object { ([string]$_).Replace([string][char]0, '').Trim() } | Where-Object { $_ })
@@ -43,11 +54,11 @@ switch ($Action) {
         Invoke-WslRoot @('/usr/bin/docker', 'compose', '--env-file', '/opt/aray-vexa/deploy/compose/.env', '-p', 'aray-vexa', '-f', '/opt/aray-vexa/deploy/compose/docker-compose.yml', '-f', '/opt/aray-vexa/deploy/compose/docker-compose.aray-limits.yml', 'ps')
         Invoke-WslRoot @('/usr/bin/docker', 'compose', '--env-file', '/opt/aray-vexa/deploy/compose/.env', '-p', 'aray-vexa-stt', '-f', '/opt/aray-vexa/deploy/transcription/docker-compose.cpu.yml', '-f', '/opt/aray-vexa/deploy/transcription/docker-compose.transcription-aray.yml', 'ps')
     }
-    { $_ -in 'join', 'leave', 'tasks' } {
+    { $_ -in 'join', 'leave', 'bot', 'tasks', 'report' } {
         $python = Join-Path $RepoRoot '.venv\Scripts\python.exe'
         if (!(Test-Path -LiteralPath $python -PathType Leaf)) { throw 'Ambiente Python ARAY ausente; execute scripts/install.ps1.' }
-        if ($Action -eq 'join') {
-            Start-VexaStack
+        if ($Action -eq 'join') { Start-VexaStack }
+        if ($Action -in 'join', 'leave', 'bot') {
             $blobPath = Join-Path $RepoRoot 'data\vexa-worker-token.dpapi'
             if (!(Test-Path -LiteralPath $blobPath -PathType Leaf)) { throw 'Credencial do worker ARAY não inicializada.' }
             $secure = ConvertTo-SecureString -String ([IO.File]::ReadAllText($blobPath).Trim())
@@ -58,7 +69,9 @@ switch ($Action) {
         $command = switch ($Action) {
             'join' { 'vexa-start' }
             'leave' { 'vexa-stop' }
+            'bot' { 'vexa-status' }
             'tasks' { 'tasks' }
+            'report' { 'report' }
         }
         try {
             & $python -m aray_meeting $command @Arguments
