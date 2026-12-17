@@ -44,5 +44,20 @@ class McpServerTests(unittest.TestCase):
         self.assertFalse(call("definir_modo", modo="assistido", autorizado_pelo_usuario=True)[0])
         self.assertIn("não está homologada", call("falar", texto="oi")[1])
 
+    def test_panel_shows_meeting_and_strips_control_characters(self):
+        from aray_meeting import painel
+
+        service = MeetingService(mcp_server.ROOT, load_config(mcp_server.ROOT))
+        meeting = service.store.current_meeting()
+        service.add_segment(TranscriptSegment(meeting.id, "teams", 3, 4, "alerta \x1b[2J fim", "Beta"))
+        service.close()
+        with patch.object(painel, "_online", return_value=False):
+            screen = painel.render(mcp_server.ROOT)
+            hidden = painel.render(mcp_server.ROOT, lines=0)
+        self.assertIn("Fixture MCP", screen)
+        self.assertIn("Modo:          passivo", screen)
+        self.assertNotIn("\x1b", screen)
+        self.assertNotIn("alerta", hidden)
+
     def test_join_without_authorization_is_refused(self):
         self.assertTrue(call("entrar_reuniao", url="https://teams.microsoft.com/meet/1")[0])

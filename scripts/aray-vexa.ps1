@@ -1,7 +1,7 @@
 ﻿[CmdletBinding()]
 param(
     [Parameter(Mandatory, Position = 0)]
-    [ValidateSet('start', 'stop', 'status', 'join', 'leave', 'bot', 'tasks', 'report')]
+    [ValidateSet('start', 'stop', 'status', 'join', 'leave', 'bot', 'tasks', 'report', 'painel')]
     [string]$Action,
     [Parameter(Position = 1, ValueFromRemainingArguments)]
     [string[]]$Arguments = @()
@@ -56,7 +56,7 @@ switch ($Action) {
         Invoke-WslRoot @('/usr/bin/docker', 'compose', '--env-file', '/opt/aray-vexa/deploy/compose/.env', '-p', 'aray-vexa', '-f', '/opt/aray-vexa/deploy/compose/docker-compose.yml', '-f', '/opt/aray-vexa/deploy/compose/docker-compose.aray-limits.yml', 'ps')
         Invoke-WslRoot @('/usr/bin/docker', 'compose', '--env-file', '/opt/aray-vexa/deploy/compose/.env', '-p', 'aray-vexa-stt', '-f', '/opt/aray-vexa/deploy/transcription/docker-compose.cpu.yml', '-f', '/opt/aray-vexa/deploy/transcription/docker-compose.transcription-aray.yml', 'ps')
     }
-    { $_ -in 'join', 'leave', 'bot', 'tasks', 'report' } {
+    { $_ -in 'join', 'leave', 'bot', 'tasks', 'report', 'painel' } {
         $python = Join-Path $RepoRoot '.venv\Scripts\python.exe'
         if (!(Test-Path -LiteralPath $python -PathType Leaf)) { throw 'Ambiente Python ARAY ausente; execute scripts/install.ps1.' }
         if ($Action -eq 'join') { Start-VexaStack }
@@ -74,6 +74,7 @@ switch ($Action) {
             'bot' { 'vexa-status' }
             'tasks' { 'tasks' }
             'report' { 'report' }
+            'painel' { 'painel' }
         }
         try {
             & $python -m aray_meeting $command @Arguments

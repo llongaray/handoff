@@ -25,3 +25,13 @@ O áudio remoto é mixado pelo Teams e não oferece identificação confiável p
 Cada reunião cria diretório em `reunioes/` com transcrição, relatório, resumo, decisões, pendências, responsáveis, tarefas locais, riscos, incidentes, timeline, metadados e checkpoint. São dados locais ignorados pelo Git.
 
 Comandos: `meeting start|pause|resume|status|stop|devices|config|report|tasks|doctor|history|simulate|benchmark`. Codex requer `codex_enabled` e `external_processing_authorized` habilitados em configuração local.
+
+## Painel de acompanhamento
+
+```powershell
+.\scripts\aray-vexa.ps1 painel                  # atualiza a cada 5 s; Ctrl+C sai
+.\scripts\aray-vexa.ps1 painel --linhas 0       # sem mostrar as falas (tela compartilhada)
+.\scripts\aray-vexa.ps1 painel --uma-vez
+```
+
+Somente leitura: mostra ambiente, RAM livre, bot, worker, modo, contagens e últimas falas. Sair do painel não encerra a reunião.
