@@ -13,7 +13,7 @@ DEFAULTS: dict[str, Any] = {
     "retention": {"keep_transcripts": True, "keep_reports": True, "delete_temp_audio_on_stop": True},
     "vexa": {"base_url": "http://127.0.0.1:28056", "bot_name": "Codex - Assistente IA",
              "language": "pt",
-             "poll_interval_seconds": 3, "timeout_seconds": 15, "speaker_names": {}},
+             "poll_interval_seconds": 1, "timeout_seconds": 15, "speaker_names": {}},
 }
 
 

@@ -88,5 +88,12 @@ class McpServerTests(unittest.TestCase):
         self.assertTrue(auto.pending())
         self.assertFalse(auto.pending())
 
+    def test_call_word_tolerates_transcription_errors(self):
+        from aray_meeting.voz import called
+
+        for text in ("responde córdex.", "Codex, e aí?", "codecs", "ô assistente"):
+            self.assertTrue(called(text), text)
+        self.assertFalse(called("Vamos revisar o código das cores."))
+
     def test_join_without_authorization_is_refused(self):
         self.assertTrue(call("entrar_reuniao", url="https://teams.microsoft.com/meet/1")[0])

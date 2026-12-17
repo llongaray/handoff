@@ -40,7 +40,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("vexa-stop", help="Solicitar que o bot Vexa saia e consolide os relatórios")
     panel = sub.add_parser("painel", help="Acompanhar ambiente, reunião e falas em tempo real")
     panel.add_argument("--uma-vez", action="store_true", help="Mostrar uma vez e sair")
-    panel.add_argument("--intervalo", type=float, default=3.0, help="Segundos entre atualizações (mínimo 2)")
+    panel.add_argument("--intervalo", type=float, default=1.0, help="Segundos entre atualizações (mínimo 1)")
     panel.add_argument("--linhas", type=int, default=6, help="Quantas falas mostrar; 0 oculta o conteúdo")
     for name in ("pause", "resume", "stop", "status", "devices", "config", "report", "tasks", "doctor", "history", "simulate", "benchmark"):
         command = sub.add_parser(name, help=_help(name))

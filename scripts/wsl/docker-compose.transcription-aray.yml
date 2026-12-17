@@ -9,7 +9,7 @@ services:
   transcription-worker-1:
     networks: !override
       - vexa
-    cpus: 1.25
+    cpus: 3.0
     mem_limit: 2g
 
 networks:

@@ -14,4 +14,6 @@ docker run --rm --entrypoint cat vexaai/v012-meeting-api:v012 /app/src/meeting_a
   > "$compose_dir/aray-invocation.py"
 grep -q '"voiceAgentEnabled": True' "$compose_dir/aray-invocation.py" || { echo 'Ajuste de voz não aplicado.' >&2; exit 1; }
 install -m 0644 "$project/scripts/wsl/docker-compose.aray-limits.yml" "$compose_dir/docker-compose.aray-limits.yml"
+install -m 0644 "$project/scripts/wsl/docker-compose.transcription-aray.yml" \
+  /opt/aray-vexa/deploy/transcription/docker-compose.transcription-aray.yml
 echo 'Voz preparada.'

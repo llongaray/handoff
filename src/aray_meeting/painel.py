@@ -138,7 +138,8 @@ def view(root: Path, lines: int = 8, message: str = "", busy: str = "", keys: bo
                 ("Situação", Text("EM ANDAMENTO" if live else "encerrada", "bold #00ff7f" if live else MUTED)),
                 ("Bot", Text(integration.get("status") or "nenhum (simulação ou captura local, sem Teams)")),
                 ("Worker", Text(worker)),
-                ("Modo", Text(saved.get("modo", "passivo"))),
+                ("Modo", Text("passivo — NÃO responde; tecle 3", "bold #ffd700") if saved.get("modo", "passivo") == "passivo"
+                          else Text(saved["modo"], "bold #00ff7f")),
                 ("Agente lê", Text("sim" if saved.get("analise_externa") else "não")),
                 ("Contagens", Text(f"falas {len(segments)} · decisões {len(state.decisions)} · tarefas "
                                    f"{len(state.tasks)} · riscos {len(state.risks)} · incidentes "
@@ -311,7 +312,7 @@ class AutoReply:
         return agent.falar({"texto": _draft(self.root), "aprovado_pelo_usuario": True})
 
 
-def run(root: Path, *, once: bool = False, interval: float = 3.0, lines: int = 6) -> int:
+def run(root: Path, *, once: bool = False, interval: float = 1.0, lines: int = 6) -> int:
     console = Console()
     if once or not sys.stdin.isatty():
         console.print(view(root, lines))
@@ -339,7 +340,7 @@ def run(root: Path, *, once: bool = False, interval: float = 3.0, lines: int = 6
                     current = (actions.message, actions.busy)
                     if time.monotonic() >= deadline or current != previous:
                         live.update(view(root, lines, actions.message, actions.busy, True), refresh=True)
-                        deadline, previous = time.monotonic() + max(2.0, interval), current
+                        deadline, previous = time.monotonic() + max(1.0, interval), current
                     time.sleep(0.1)
             except KeyboardInterrupt:
                 key = "Q"

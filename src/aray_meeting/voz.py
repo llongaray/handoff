@@ -1,6 +1,7 @@
 """Fala do bot: publica acts.v1 no Redis do Vexa e redige respostas com o Claude sem ferramentas."""
 from __future__ import annotations
 
+import difflib
 import json
 import re
 import shutil
@@ -48,7 +49,8 @@ def _plain(text: str) -> str:
 
 def called(text: str) -> bool:
     """A transcrição costuma deformar "Codex"; aceita as variações mais comuns."""
-    return re.search(r"\b(codex|codecs|codec|codigs|codes|assistente)\b", _plain(text)) is not None
+    return any(word == "assistente" or difflib.SequenceMatcher(None, word, "codex").ratio() >= 0.72
+               for word in re.findall(r"[a-z]+", _plain(text)))
 
 
 def draft_reply(rows: list[dict], user: str) -> str:
