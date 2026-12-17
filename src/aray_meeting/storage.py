@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import difflib
 import hashlib
 import json
 import sqlite3
@@ -94,11 +95,35 @@ class MeetingStore:
             )
 
     @_synchronized
+    def _merge_repeat(self, segment: TranscriptSegment, canonical: str, digest: str) -> bool:
+        """O Teams reenvia a mesma frase enquanto a ajusta: 80% ou mais de semelhança vira uma linha só."""
+        rows = self.connection.execute(
+            """SELECT id, text, start_seconds FROM segments WHERE meeting_id=? AND participant_id=?
+               ORDER BY id DESC LIMIT 8""", (segment.meeting_id, segment.participant_id)).fetchall()
+        for row_id, text, start in rows:
+            previous = " ".join(text.casefold().split())
+            gap = abs(segment.start_seconds - start)
+            # Frase idêntica bem depois é uma nova fala ("chat, fala comigo" repetido).
+            if gap > (8 if previous == canonical else 45):
+                continue
+            plain, old = canonical.rstrip(" .!?…"), previous.rstrip(" .!?…")
+            similar = difflib.SequenceMatcher(None, old, plain).ratio() >= 0.8
+            if not similar and not (len(old) >= 12 and plain.startswith(old)):
+                continue
+            if len(canonical) > len(previous):
+                with self.connection:
+                    self.connection.execute("UPDATE OR IGNORE segments SET text=?, content_hash=? WHERE id=?",
+                                            (segment.text.strip(), digest, row_id))
+            return True
+        return False
+
     def add_segment(self, segment: TranscriptSegment) -> int | None:
         canonical = " ".join(segment.text.casefold().split())
         digest = hashlib.sha256(
             f"{segment.channel}\0{round(segment.start_seconds, 1)}\0{canonical}".encode("utf-8")
         ).hexdigest()
+        if self._merge_repeat(segment, canonical, digest):
+            return None
         with self.connection:
             cursor = self.connection.execute(
                 """INSERT OR IGNORE INTO segments

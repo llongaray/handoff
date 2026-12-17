@@ -242,13 +242,30 @@ class VexaAdapterTests(unittest.TestCase):
             temporary.cleanup()
 
     def test_speech_command_is_retried_only_when_it_did_not_leave(self) -> None:
-        from types import SimpleNamespace
+        import io
+        import urllib.error
         from aray_meeting import voz
 
-        results = [SimpleNamespace(returncode=1, stdout=b""), SimpleNamespace(returncode=0, stdout=b"1")]
-        with patch.object(voz.subprocess, "run", side_effect=results) as run, patch.object(voz.time, "sleep"):
+        results = [urllib.error.URLError("recusado"), io.BytesIO(b'{"listeners": 1}')]
+        with patch.object(voz.urllib.request, "urlopen", side_effect=results) as send, patch.object(voz.time, "sleep"):
             voz.publish("7", "speak", "olá")
-        self.assertEqual(2, run.call_count)
+        self.assertEqual(2, send.call_count)
+
+    def test_repeated_captions_become_one_line(self) -> None:
+        temporary = tempfile.TemporaryDirectory()
+        service = MeetingService(Path(temporary.name), copy_config())
+        meeting = service.start_meeting("Fixture repetição", "vexa", "synthetic")
+        try:
+            for start, text in ((10, "Ah, beleza, tu vai ser meu assistente"),
+                                (12, "Beleza, tu vai ser meu assistente, tu anota."),
+                                (30, "Chat, fala comigo."), (50, "Chat, fala comigo.")):
+                service.add_segment(TranscriptSegment(meeting.id, "teams", start, start, text, "Alfa"))
+            rows = [r["text"] for r in service.store.all_segments(meeting.id)]
+            self.assertEqual(3, len(rows))
+            self.assertIn("tu anota", rows[0])
+        finally:
+            service.close()
+            temporary.cleanup()
 
     def test_teams_caption_lines_are_parsed(self) -> None:
         from aray_meeting import legendas

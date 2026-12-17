@@ -32,4 +32,4 @@ Comandos: `meeting start|pause|resume|status|stop|devices|config|report|tasks|do
 .\aray
 ```
 
-Menu: **1** entrar, **2** sair, **3** trocar modo, **4** ativar Vexa e transcrição, **5** fechar. Na reunião: **P** falar, **G** sugerir resposta, **X** parar. Atalhos ocultos: **D** desligar, **A** liberar texto ao agente, **R** relatórios, **F** ocultar falas.
+Menu: **1** entrar, **2** sair, **3** trocar modo, **4** ativar Vexa e transcrição, **5** fechar. Na reunião: **P** falar, **G** sugerir resposta, **X** parar, **T** aprovar tarefa pedida na reunião. Atalhos ocultos: **D** desligar, **A** liberar texto ao agente, **R** relatórios, **F** ocultar falas.

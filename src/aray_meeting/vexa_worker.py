@@ -101,7 +101,9 @@ def worker_main(project_root: Path, meeting_id: str) -> int:
                         text=text, participant_id=config["vexa"].get("speaker_names", {}).get(name, name)
                         or "PARTICIPANTE NÃO IDENTIFICADO", language="pt",
                     ))
-                for item in ([] if using_captions else segments):
+                # O Whisper só entra se as legendas não aparecerem no primeiro minuto.
+                reserve = time.monotonic() - start > 60 or terminal
+                for item in (segments if reserve and not using_captions else []):
                     speaker = item.speaker.strip() if item.speaker and item.speaker.strip() else "PARTICIPANTE NÃO IDENTIFICADO"
                     speaker = config["vexa"].get("speaker_names", {}).get(speaker, speaker)
                     # O Vexa ao vivo envia horário absoluto (epoch); os relatórios usam tempo desde o início.

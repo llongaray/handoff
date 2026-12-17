@@ -85,8 +85,17 @@ class McpServerTests(unittest.TestCase):
         meeting = service.store.current_meeting()
         service.add_segment(TranscriptSegment(meeting.id, "teams", 5, 6, "Códex, qual o prazo?", "Beta"))
         service.close()
+        self.assertFalse(auto.pending())  # espera a pessoa terminar a frase
+        auto.changed_at -= 10
         self.assertTrue(auto.pending())
-        self.assertFalse(auto.pending())
+        service = MeetingService(mcp_server.ROOT, load_config(mcp_server.ROOT))
+        service.add_segment(TranscriptSegment(meeting.id, "teams", 20, 21, "E quem fica responsável?", "Beta"))
+        service.add_segment(TranscriptSegment(meeting.id, "teams", 22, 23, "Isso é com o Alfa mesmo.", "Gama"))
+        service.close()
+        self.assertFalse(auto.pending())  # continuação sem repetir o nome
+        auto.changed_at -= 10
+        self.assertTrue(auto.pending())
+        self.assertEqual("Beta", auto.asker)
 
     def test_call_word_tolerates_transcription_errors(self):
         from aray_meeting.voz import called

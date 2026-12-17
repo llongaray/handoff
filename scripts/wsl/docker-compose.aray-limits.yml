@@ -25,6 +25,7 @@ services:
       BROWSER_IMAGE: vexaai/vexa-bot:v012-aray
   aray-tts:
     image: aray-tts-piper:v0
+    ports: ["127.0.0.1:28095:8000"]
     restart: unless-stopped
     networks: [vexa]
     cpus: 2.0

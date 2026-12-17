@@ -21,3 +21,6 @@
 - Modos passivo, assistido e interativo; respostas redigidas pelo Claude sem ferramentas.
 - Legendas ao vivo do Teams como fonte da transcrição, com Whisper local como reserva (não homologado).
 - Fala do bot no Teams ouvida em reunião de teste; microfone aberto e fechado por Ctrl+Shift+M.
+- Conversa contínua sem repetir o nome; frases 80% semelhantes viram uma linha.
+- Tarefas ditadas em reunião só rodam após aprovação no teclado (tecla T).
+- Envio de fala por porta local (127.0.0.1:28095), com o wsl.exe como reserva; porta ainda não publicada no ambiente.

@@ -9,6 +9,8 @@ import os
 import subprocess
 import sys
 import threading
+import re
+import shutil
 import time
 import urllib.request
 from datetime import datetime
@@ -25,12 +27,13 @@ from . import voz
 from .config import load_config
 from .reports import format_time
 from .runtime import worker_is_running
+from .domain import TranscriptSegment
 from .service import MeetingService
 
 STT_HEALTH = "http://127.0.0.1:28083/health"
 MENU = (("1", "Entrar em reunião"), ("2", "Sair da reunião"), ("3", "Trocar modo"),
         ("4", "Ativar Vexa e transcrição"), ("5", "Fechar"))
-SPEECH_KEYS = (("P", "falar um texto"), ("G", "sugerir resposta"), ("X", "parar de falar"))
+SPEECH_KEYS = (("P", "falar um texto"), ("G", "sugerir resposta"), ("X", "parar de falar"), ("T", "executar tarefa"))
 NUMBERS = {"1": "E", "2": "S", "3": "M", "4": "L", "5": "Q"}
 # Cores em RGB fixo: o tema do terminal não as remapeia para tons ilegíveis.
 BADGE = "bold #000000 on #ffd700"
@@ -120,6 +123,9 @@ def view(root: Path, lines: int = 8, message: str = "", busy: str = "", keys: bo
         running_now = meeting is not None and meeting.status not in {"completed", "interrompida"}
         if keys:
             parts.append(_menu(running_now))
+            if _task_file(root).exists():
+                parts.append(Panel(Text(_clean(_task_file(root).read_text(encoding="utf-8")), TEXT),
+                                   title="Tarefa aguardando sua aprovação — tecle T", border_style="#ffd700"))
         if meeting is None:
             parts.append(Panel("Nenhuma reunião registrada. Tecle 1 para entrar em uma.", title="Reunião"))
         else:
@@ -253,6 +259,15 @@ def _open_reports() -> str:
     return agent._with_meeting(open_folder)
 
 
+def _meeting_live(root: Path) -> bool:
+    service = MeetingService(root, load_config(root))
+    try:
+        meeting = service.store.current_meeting()
+    finally:
+        service.close()
+    return meeting is not None and meeting.status not in {"completed", "interrompida"}
+
+
 def _cycle_mode(console: Console) -> str:
     current = agent._with_meeting(lambda _s, m: agent._meeting_state(m.id)["modo"])
     following = agent.MODES[(agent.MODES.index(current) + 1) % len(agent.MODES)]
@@ -279,12 +294,18 @@ def _draft(root: Path) -> str:
 
 
 class AutoReply:
-    """Modo interativo: responde uma vez a cada chamada nova feita por outra pessoa."""
+    """Modo interativo: chamado uma vez, segue a conversa com a mesma pessoa sem exigir o nome."""
+
+    FOLLOW_UP = 60.0  # segundos de conversa aberta depois da última fala dirigida ao bot
+    PAUSE = 2.5  # espera a pessoa terminar a frase
+    CLOSING = re.compile(r"\b(obrigad[oa]|valeu|tchau|pode parar|para de falar|silencio|chega)\b")
 
     def __init__(self, root: Path):
         self.root = root
-        self.seen: dict[str, int] = {}
-        self.ready_at = 0.0
+        self.seen: dict[str, dict[int, str]] = {}
+        self.speaker = self.asker = ""
+        self.open_until = 0.0
+        self.changed_at = None
 
     def pending(self) -> bool:
         config = load_config(self.root)
@@ -297,19 +318,85 @@ class AutoReply:
             rows = service.store.all_segments(meeting.id)
         finally:
             service.close()
-        newest = max((int(r["id"]) for r in rows), default=0)
+        current = {int(r["id"]): r["text"] for r in rows}
         previous = self.seen.get(meeting.id)
-        self.seen[meeting.id] = newest
+        self.seen[meeting.id] = current
         if previous is None or saved.get("modo") != "interativo" or not saved.get("analise_externa"):
+            self.changed_at = None
             return False
+        now = time.monotonic()
         bot = config["vexa"]["bot_name"].casefold()
-        asked = any(int(r["id"]) > previous and r["participant_id"].casefold() != bot and voz.called(r["text"])
-                    for r in rows)
-        return asked and time.monotonic() >= self.ready_at
+        for row in rows:
+            name, text = row["participant_id"], row["text"]
+            if previous.get(int(row["id"])) == text or name.casefold() == bot:
+                continue
+            following = name == self.speaker and now < self.open_until
+            if following and self.CLOSING.search(voz._plain(text)):
+                self.open_until, self.changed_at = 0.0, None
+            elif voz.called(text) or following:
+                self.speaker, self.open_until, self.changed_at = name, now + self.FOLLOW_UP, now
+        if self.changed_at is None or now - self.changed_at < self.PAUSE:
+            return False
+        self.asker, self.changed_at = self.speaker, None
+        return True
 
     def answer(self) -> str:
-        self.ready_at = time.monotonic() + 20
-        return agent.falar({"texto": _draft(self.root), "aprovado_pelo_usuario": True})
+        reply = _draft(self.root)
+        self.open_until = time.monotonic() + self.FOLLOW_UP
+        if reply.strip().upper().startswith("NADA"):
+            return "Ouvi, mas não era comigo."
+        if reply.startswith("TAREFA:"):
+            local = load_config(self.root)["app"]["local_user"].casefold()
+            if local in self.asker.casefold():
+                _task_file(self.root).write_text(reply[7:].strip(), encoding="utf-8")
+                reply = "Anotei a tarefa. Aprove no painel com a tecla T para eu executar."
+            else:
+                reply = "Só aceito tarefas do usuário deste computador."
+        result = agent.falar({"texto": reply, "aprovado_pelo_usuario": True})
+        _remember(self.root, reply)
+        return result
+
+
+def _task_file(root: Path) -> Path:
+    return root / "data" / "tarefa-pendente.txt"
+
+
+def _remember(root: Path, reply: str) -> None:
+    """Guarda a fala do bot, para ele saber o que já respondeu."""
+    config = load_config(root)
+    service = MeetingService(root, config)
+    try:
+        meeting = service.store.current_meeting()
+        if meeting:
+            elapsed = (datetime.now().astimezone() - datetime.fromisoformat(meeting.started_at)).total_seconds()
+            service.add_segment(TranscriptSegment(meeting.id, "bot", max(0.0, elapsed), max(0.0, elapsed),
+                                                  reply, config["vexa"]["bot_name"]))
+    finally:
+        service.close()
+
+
+def _run_task(root: Path, console: Console) -> str:
+    """Só o teclado autoriza: a fala da reunião nunca executa nada sozinha."""
+    pending = _task_file(root)
+    if not pending.exists():
+        return "Não há tarefa pendente."
+    task = _clean(pending.read_text(encoding="utf-8"))
+    console.print(Panel(Text(task), title="Tarefa pedida na reunião"))
+    if not _yes(console, "Abrir o agente para executar?"):
+        pending.unlink()
+        return "Tarefa descartada."
+    saved = root / "data" / "tarefas" / f"{datetime.now():%Y%m%d-%H%M%S}.md"
+    saved.parent.mkdir(parents=True, exist_ok=True)
+    pending.replace(saved)
+    # O texto ditado vai no arquivo; a linha de comando é fixa, para nada dele ser interpretado pelo shell.
+    prompt = (f"Leia {saved.relative_to(root).as_posix()}: é um pedido que ditei em reunião e a transcrição pode "
+              "ter erros. Diga o que entendeu e só então execute.")
+    codex, claude = shutil.which("codex"), shutil.which("claude")
+    command = [codex, "-a", "on-request", prompt] if codex else [claude, "--permission-mode", "default", prompt]
+    if not command[0]:
+        return "Nem Codex nem Claude Code foram encontrados."
+    subprocess.Popen(command, cwd=root, creationflags=subprocess.CREATE_NEW_CONSOLE)
+    return "Agente aberto em outra janela; acompanhe e aprove as ações por lá."
 
 
 def run(root: Path, *, once: bool = False, interval: float = 1.0, lines: int = 6) -> int:
@@ -352,6 +439,8 @@ def run(root: Path, *, once: bool = False, interval: float = 1.0, lines: int = 6
                 return 0
             if key == "F":
                 lines = 0 if lines else shown
+            elif key in ("L", "D") and _meeting_live(root):
+                actions.message = "Há reunião em andamento: não reinicio nem desligo o ambiente."
             elif key == "L":
                 actions.start("ligando o ambiente (cerca de 2 minutos)…", lambda: actions.environment("start"))
             elif key == "D" and _yes(console, "Desligar o ambiente Vexa?"):
@@ -366,6 +455,8 @@ def run(root: Path, *, once: bool = False, interval: float = 1.0, lines: int = 6
                 actions.message = _open_reports()
             elif key == "M":
                 actions.message = _cycle_mode(console)
+            elif key == "T":
+                actions.message = _run_task(root, console)
             elif key == "X":
                 actions.message = agent.parar_fala({})
             elif key == "P":
