@@ -15,7 +15,6 @@ from .benchmark import run_benchmark
 from .capture import _teams_root_pids, enumerate_devices
 from .config import load_config
 from .domain import AnalysisState, TranscriptSegment
-from . import painel
 from .reports import ReportWriter, safe_slug
 from .runtime import MeetingRuntime, worker_is_running
 from .service import MeetingService
@@ -41,7 +40,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("vexa-stop", help="Solicitar que o bot Vexa saia e consolide os relatórios")
     panel = sub.add_parser("painel", help="Acompanhar ambiente, reunião e falas em tempo real")
     panel.add_argument("--uma-vez", action="store_true", help="Mostrar uma vez e sair")
-    panel.add_argument("--intervalo", type=float, default=5.0, help="Segundos entre atualizações (mínimo 2)")
+    panel.add_argument("--intervalo", type=float, default=3.0, help="Segundos entre atualizações (mínimo 2)")
     panel.add_argument("--linhas", type=int, default=8, help="Quantas falas mostrar; 0 oculta o conteúdo")
     for name in ("pause", "resume", "stop", "status", "devices", "config", "report", "tasks", "doctor", "history", "simulate", "benchmark"):
         command = sub.add_parser(name, help=_help(name))
@@ -120,6 +119,8 @@ def _new_service() -> tuple[MeetingService, dict[str, Any]]:
 
 def _dispatch(args: argparse.Namespace) -> int:
     if args.command == "painel":
+        from . import painel
+
         return painel.run(PROJECT_ROOT, once=args.uma_vez, interval=args.intervalo, lines=args.linhas)
     if args.command == "devices":
         return _devices()

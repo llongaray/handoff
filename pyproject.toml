@@ -13,6 +13,7 @@ dependencies = [
   "faster-whisper==1.2.1",
   "av>=11,<19",
   "numpy>=1.26,<3",
+  "rich>=13,<15",
 ]
 
 [project.optional-dependencies]

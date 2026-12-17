@@ -1,45 +1,58 @@
-"""Painel de acompanhamento no terminal. Somente leitura; não aciona o WSL nem o Vexa."""
+"""Painel interativo no terminal: um único comando para acompanhar e operar as reuniões."""
 from __future__ import annotations
 
 import ctypes
+import io
 import json
+import msvcrt
 import os
+import subprocess
+import sys
+import threading
 import time
 import urllib.request
 from datetime import datetime
 from pathlib import Path
 
+from rich.console import Console, Group
+from rich.live import Live
+from rich.panel import Panel
+from rich.table import Table
+from rich.text import Text
+
+from . import mcp_server as agent
 from .config import load_config
 from .reports import format_time
 from .runtime import worker_is_running
 from .service import MeetingService
 
 STT_HEALTH = "http://127.0.0.1:28083/health"
+KEYS = (("E", "entrar"), ("S", "sair da reunião"), ("L", "ligar"), ("D", "desligar"),
+        ("A", "liberar/bloquear agente"), ("R", "relatórios"), ("F", "mostrar/ocultar falas"),
+        ("Q", "fechar painel"))
 
 
 def _online(url: str) -> bool:
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     try:
-        with opener.open(url, timeout=2) as response:
+        with opener.open(url, timeout=1) as response:
             return response.status == 200
     except OSError:
         return False
 
 
-def _free_ram() -> str:
+def _ram() -> tuple[float, float]:
     class Status(ctypes.Structure):
         _fields_ = [("length", ctypes.c_ulong), ("load", ctypes.c_ulong)] + [
             (name, ctypes.c_ulonglong) for name in
             ("total", "free", "page_total", "page_free", "virtual_total", "virtual_free", "extended")]
 
     status = Status(length=ctypes.sizeof(Status))
-    if not ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
-        return "n/d"
-    free = status.free / 2**30
-    return f"{free:.1f} de {status.total / 2**30:.1f} GB" + ("  << POUCA MEMÓRIA" if free < 1.5 else "")
+    ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status))
+    return status.free / 2**30, status.total / 2**30
 
 
-def _clean(text: str) -> str:
+def _clean(text: object) -> str:
     """Falas são dados não confiáveis: remove caracteres de controle antes de ir ao terminal."""
     return "".join(c if c.isprintable() else " " for c in str(text))
 
@@ -52,52 +65,221 @@ def _read_json(path: Path) -> dict:
     return value if isinstance(value, dict) else {}
 
 
-def render(root: Path, lines: int = 8) -> str:
+def _grid(rows: list[tuple[str, Text]]) -> Table:
+    table = Table.grid(padding=(0, 2))
+    table.add_column(style="bold cyan", no_wrap=True)
+    table.add_column()
+    for label, value in rows:
+        table.add_row(label, value)
+    return table
+
+
+def _flag(on: bool, yes: str, no: str) -> Text:
+    return Text(f"● {yes}", "bold green") if on else Text(f"○ {no}", "bold red")
+
+
+def view(root: Path, lines: int = 8, message: str = "", busy: str = "", keys: bool = False) -> Group:
     config = load_config(root)
-    gateway = config["vexa"]["base_url"].rstrip("/") + "/health"
-    vexa_online = _online(gateway)
-    out = [f"ARAY Meeting Assistant — painel  {datetime.now():%H:%M:%S}", "",
-           f"Vexa:          {'no ar' if vexa_online else 'DESLIGADO (ligue com: .\\scripts\\aray-vexa.ps1 start)'}",
-           f"Transcrição:   {'no ar' if _online(STT_HEALTH) else 'DESLIGADA'}",
-           f"RAM livre:     {_free_ram()}", ""]
+    vexa = _online(config["vexa"]["base_url"].rstrip("/") + "/health")
+    free, total = _ram()
+    ram = Text(f"{free:.1f} de {total:.1f} GB livres", "yellow" if free < 1.5 else "green")
+    if free < 1.5:
+        ram.append("  pouca memória: feche programas", "bold yellow")
+    parts = [Panel(_grid([("Vexa", _flag(vexa, "no ar", "desligado — tecle L")),
+                          ("Transcrição", _flag(_online(STT_HEALTH), "no ar", "desligada")),
+                          ("Memória", ram)]),
+                   title=f"ARAY Meeting Assistant  {datetime.now():%H:%M:%S}", border_style="blue")]
     service = MeetingService(root, config)
     try:
         meeting = service.store.current_meeting() or next(iter(service.store.list_meetings()), None)
         if meeting is None:
-            return "\n".join(out + ["Nenhuma reunião registrada."])
-        integration = service.store.integration(meeting.id) or {}
-        agent = _read_json(root / "data" / "agent-state.json").get(meeting.id, {})
-        heartbeat = _read_json(root / "data" / "vexa-worker-status.json")
-        state = service.store.load_analysis(meeting.id)
-        segments = service.store.all_segments(meeting.id)
-        worker = "parado"
-        if worker_is_running(root):
-            worker = heartbeat.get("state", "ativo") if heartbeat.get("meeting_id") == meeting.id else "ativo"
-        out += [f"Reunião:       {_clean(meeting.title)}  [{meeting.status}]",
-                f"Bot:           {integration.get('status') or 'nenhum: esta é uma simulação ou captura local, sem Teams'}",
-                f"Worker:        {worker}",
-                f"Modo:          {agent.get('modo', 'passivo')}",
-                f"Agente lê:     {'sim' if agent.get('analise_externa') else 'não'}",
-                f"Falas:         {len(segments)}",
-                f"Decisões: {len(state.decisions)} | Tarefas: {len(state.tasks)} | "
-                f"Riscos: {len(state.risks)} | Incidentes: {len(state.incidents)}",
-                f"Relatórios:    {root / meeting.output_dir}", "", "Últimas falas:"]
-        out += [f"  {format_time(row['start_seconds'])} {_clean(row['participant_id'])}: {_clean(row['text'])}"
-                for row in segments[-lines:]] if lines > 0 and segments else ["  (nada a mostrar)"]
+            parts.append(Panel("Nenhuma reunião registrada. Tecle E para entrar em uma.", title="Reunião"))
+        else:
+            integration = service.store.integration(meeting.id) or {}
+            saved = _read_json(root / "data" / "agent-state.json").get(meeting.id, {})
+            heartbeat = _read_json(root / "data" / "vexa-worker-status.json")
+            state = service.store.load_analysis(meeting.id)
+            segments = service.store.all_segments(meeting.id)
+            running = worker_is_running(root)
+            worker = "parado"
+            if running:
+                worker = heartbeat.get("state", "ativo") if heartbeat.get("meeting_id") == meeting.id else "ativo"
+            live = meeting.status not in {"completed", "interrompida"}
+            parts.append(Panel(_grid([
+                ("Título", Text(_clean(meeting.title), "bold")),
+                ("Situação", Text("EM ANDAMENTO" if live else "encerrada", "bold green" if live else "dim")),
+                ("Bot", Text(integration.get("status") or "nenhum (simulação ou captura local, sem Teams)")),
+                ("Worker", Text(worker)),
+                ("Modo", Text(saved.get("modo", "passivo"))),
+                ("Agente lê", Text("sim" if saved.get("analise_externa") else "não")),
+                ("Contagens", Text(f"falas {len(segments)} · decisões {len(state.decisions)} · tarefas "
+                                   f"{len(state.tasks)} · riscos {len(state.risks)} · incidentes "
+                                   f"{len(state.incidents)}")),
+            ]), title="Reunião", border_style="green" if live else "white"))
+            speech = Text()
+            if lines <= 0:
+                speech.append("ocultas", "dim")
+            elif not segments:
+                speech.append("ainda sem falas", "dim")
+            else:
+                for row in segments[-lines:]:
+                    speech.append(f"{format_time(row['start_seconds'])} ", "dim")
+                    speech.append(f"{_clean(row['participant_id'])}: ", "bold magenta")
+                    speech.append(f"{_clean(row['text'])}\n")
+                speech.rstrip()
+            parts.append(Panel(speech, title="Últimas falas", border_style="magenta"))
     finally:
         service.close()
-    return "\n".join(out)
+    if busy:
+        parts.append(Text(f"⏳ {busy}", "bold yellow"))
+    if message:
+        parts.append(Panel(Text(_clean_block(message)), title="Aviso", border_style="yellow"))
+    if keys:
+        footer = Text()
+        for key, label in KEYS:
+            footer.append(f" {key} ", "bold black on cyan")
+            footer.append(f" {label}   ")
+        parts.append(footer)
+    return Group(*parts)
 
 
-def run(root: Path, *, once: bool = False, interval: float = 5.0, lines: int = 8) -> int:
-    if once:
-        print(render(root, lines))
+def _clean_block(text: str) -> str:
+    return "\n".join(_clean(line) for line in text.splitlines()[-8:])
+
+
+def render(root: Path, lines: int = 8) -> str:
+    console = Console(width=100, color_system=None, legacy_windows=False, record=True, file=io.StringIO())
+    console.print(view(root, lines))
+    return console.export_text()
+
+
+class Actions:
+    """Executa uma operação por vez em segundo plano, para a tela continuar atualizando."""
+
+    def __init__(self, root: Path):
+        self.root = root
+        self.busy = ""
+        self.message = ""
+
+    def start(self, label: str, function) -> None:
+        if self.busy:
+            self.message = f"Aguarde terminar: {self.busy}"
+            return
+        self.busy, self.message = label, ""
+
+        def work() -> None:
+            try:
+                self.message = function() or "Concluído."
+            except Exception as exc:  # a mensagem vai só para o terminal local
+                self.message = f"Falhou: {exc}"
+            finally:
+                self.busy = ""
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def environment(self, action: str) -> str:
+        log = self.root / "logs" / "painel.log"
+        log.parent.mkdir(parents=True, exist_ok=True)
+        # Saída em arquivo (não em pipe): o processo que mantém o WSL ativo não pode prender a chamada.
+        with log.open("w", encoding="utf-8") as stream:
+            code = subprocess.run(
+                ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "RemoteSigned", "-File",
+                 str(self.root / "scripts" / "aray-vexa.ps1"), action],
+                stdin=subprocess.DEVNULL, stdout=stream, stderr=subprocess.STDOUT, timeout=900, check=False,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).returncode
+        if code:
+            raise RuntimeError(f"'{action}' terminou com código {code}; veja {log}")
+        return "Ambiente ligado." if action == "start" else "Ambiente desligado."
+
+    def join(self, url: str, external: bool) -> str:
+        if not agent._gateway_ready():
+            self.environment("start")
+        return agent.entrar_reuniao({"url": url, "autorizado_pelo_usuario": True,
+                                     "permitir_analise_externa": external})
+
+
+def _yes(console: Console, question: str) -> bool:
+    return console.input(f"{question} [s/N]: ").strip().casefold() in {"s", "sim"}
+
+
+def _ask_join(console: Console, actions: Actions) -> None:
+    url = console.input("Cole o link da reunião (Enter cancela): ").strip().strip('"')
+    if not url:
+        return
+    if not _yes(console, "A reunião está autorizada e os participantes concordam com o bot transcrevendo?"):
+        actions.message = "Entrada cancelada."
+        return
+    external = _yes(console, "Liberar o texto desta reunião ao Claude/Codex (processamento externo)?")
+    actions.start("entrando na reunião (liga o ambiente se preciso)…", lambda: actions.join(url, external))
+
+
+def _toggle_consent() -> str:
+    def toggle(_service, meeting):
+        return agent._meeting_state(meeting.id)["analise_externa"]
+
+    current = agent._with_meeting(toggle)
+    return agent.autorizar_analise_externa({"autorizado_pelo_usuario": not current})
+
+
+def _open_reports() -> str:
+    def open_folder(service, meeting):
+        directory = service.refresh(meeting.id)
+        os.startfile(directory)
+        return f"Relatórios: {directory}"
+
+    return agent._with_meeting(open_folder)
+
+
+def run(root: Path, *, once: bool = False, interval: float = 3.0, lines: int = 8) -> int:
+    console = Console()
+    if once or not sys.stdin.isatty():
+        console.print(view(root, lines))
         return 0
-    os.system("")  # habilita sequências ANSI no console do Windows
-    try:
-        while True:
-            screen = render(root, lines)
-            print(f"\033[2J\033[3J\033[H{screen}\n\nCtrl+C fecha só o painel.", flush=True)
-            time.sleep(max(2.0, interval))
-    except KeyboardInterrupt:
-        return 0
+    actions = Actions(root)
+    shown = lines or 8
+    while True:
+        key = ""
+        with Live(view(root, lines, actions.message, actions.busy, True), console=console, screen=True,
+                  auto_refresh=False) as live:
+            deadline = 0.0
+            previous = (actions.message, actions.busy)
+            try:
+                while not key:
+                    if msvcrt.kbhit():
+                        pressed = msvcrt.getwch()
+                        if pressed in ("\x00", "\xe0"):
+                            msvcrt.getwch()
+                        else:
+                            key = pressed.upper()
+                        continue
+                    current = (actions.message, actions.busy)
+                    if time.monotonic() >= deadline or current != previous:
+                        live.update(view(root, lines, actions.message, actions.busy, True), refresh=True)
+                        deadline, previous = time.monotonic() + max(2.0, interval), current
+                    time.sleep(0.1)
+            except KeyboardInterrupt:
+                key = "Q"
+        try:
+            if key == "Q":
+                if actions.busy:
+                    console.print(f"Ainda em andamento: {actions.busy}")
+                console.print("Painel fechado. A reunião e o ambiente continuam como estavam.")
+                return 0
+            if key == "F":
+                lines = 0 if lines else shown
+            elif key == "L":
+                actions.start("ligando o ambiente (cerca de 2 minutos)…", lambda: actions.environment("start"))
+            elif key == "D" and _yes(console, "Desligar o ambiente Vexa?"):
+                actions.start("desligando…", lambda: actions.environment("stop"))
+            elif key == "E":
+                _ask_join(console, actions)
+            elif key == "S" and _yes(console, "Sair da reunião e consolidar os relatórios?"):
+                actions.start("saindo da reunião…", lambda: agent.sair_reuniao({}))
+            elif key == "A":
+                actions.message = _toggle_consent()
+            elif key == "R":
+                actions.message = _open_reports()
+        except (KeyboardInterrupt, EOFError):
+            actions.message = "Operação cancelada."
+        except Exception as exc:
+            actions.message = f"Falhou: {exc}"

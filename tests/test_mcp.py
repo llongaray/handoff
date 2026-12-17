@@ -55,9 +55,19 @@ class McpServerTests(unittest.TestCase):
             screen = painel.render(mcp_server.ROOT)
             hidden = painel.render(mcp_server.ROOT, lines=0)
         self.assertIn("Fixture MCP", screen)
-        self.assertIn("Modo:          passivo", screen)
+        self.assertRegex(screen, r"Modo\s+passivo")
         self.assertNotIn("\x1b", screen)
         self.assertNotIn("alerta", hidden)
+
+    def test_panel_keys_toggle_speech_and_quit(self):
+        from aray_meeting import painel
+
+        pressed = iter(["f", "q"])
+        with patch.object(painel, "_online", return_value=False), \
+                patch.object(painel.sys.stdin, "isatty", return_value=True), \
+                patch.object(painel.msvcrt, "kbhit", return_value=True), \
+                patch.object(painel.msvcrt, "getwch", side_effect=lambda: next(pressed)):
+            self.assertEqual(0, painel.run(mcp_server.ROOT))
 
     def test_join_without_authorization_is_refused(self):
         self.assertTrue(call("entrar_reuniao", url="https://teams.microsoft.com/meet/1")[0])

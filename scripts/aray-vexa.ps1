@@ -1,8 +1,8 @@
 ﻿[CmdletBinding()]
 param(
-    [Parameter(Mandatory, Position = 0)]
+    [Parameter(Position = 0)]
     [ValidateSet('start', 'stop', 'status', 'join', 'leave', 'bot', 'tasks', 'report', 'painel')]
-    [string]$Action,
+    [string]$Action = 'painel',
     [Parameter(Position = 1, ValueFromRemainingArguments)]
     [string[]]$Arguments = @()
 )

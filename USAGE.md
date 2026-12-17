@@ -26,12 +26,10 @@ Cada reunião cria diretório em `reunioes/` com transcrição, relatório, resu
 
 Comandos: `meeting start|pause|resume|status|stop|devices|config|report|tasks|doctor|history|simulate|benchmark`. Codex requer `codex_enabled` e `external_processing_authorized` habilitados em configuração local.
 
-## Painel de acompanhamento
+## Painel interativo (um comando)
 
 ```powershell
-.\scripts\aray-vexa.ps1 painel                  # atualiza a cada 5 s; Ctrl+C sai
-.\scripts\aray-vexa.ps1 painel --linhas 0       # sem mostrar as falas (tela compartilhada)
-.\scripts\aray-vexa.ps1 painel --uma-vez
+.\aray
 ```
 
-Somente leitura: mostra ambiente, RAM livre, bot, worker, modo, contagens e últimas falas. Sair do painel não encerra a reunião.
+Teclas: **E** entrar (pede o link e as autorizações; liga o ambiente se preciso), **S** sair, **L** ligar, **D** desligar, **A** liberar ou bloquear o texto ao agente, **R** abrir relatórios, **F** mostrar ou ocultar falas, **Q** fechar. Fechar o painel não encerra a reunião.
