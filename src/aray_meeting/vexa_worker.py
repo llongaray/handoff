@@ -48,6 +48,7 @@ def worker_main(project_root: Path, meeting_id: str) -> int:
         return 2
     service: MeetingService | None = None
     codex_worker: CodexQueueWorker | None = None
+    follower: legendas.Follower | None = None
     try:
         config = load_config(root)
         service = MeetingService(root, config)
@@ -67,7 +68,7 @@ def worker_main(project_root: Path, meeting_id: str) -> int:
         failures = 0
         meeting_epoch = datetime.fromisoformat(meeting.started_at).timestamp()
         stopping_since: float | None = None
-        captions_since, using_captions = "24h", False
+        follower, using_captions = legendas.Follower(integration["external_id"]), False
         _write_worker_status(root, meeting_id, "conectando ao Vexa", 0)
 
         while True:
@@ -92,8 +93,8 @@ def worker_main(project_root: Path, meeting_id: str) -> int:
                                                "stopping" if stopping and not terminal else remote_status,
                                                codex_authorized=bool(integration.get("codex_authorized")))
                 # Legendas do Teams, quando existem, substituem o Whisper local: mais rápidas e precisas.
-                for moment, name, text, stamp in legendas.read(integration["external_id"], captions_since):
-                    captions_since, using_captions = stamp, True
+                for moment, name, text in follower.read():
+                    using_captions = True
                     start = max(0.0, moment - meeting_epoch)
                     service.add_segment(TranscriptSegment(
                         meeting_id=meeting_id, channel="teams", start_seconds=start, end_seconds=start,
@@ -161,6 +162,8 @@ def worker_main(project_root: Path, meeting_id: str) -> int:
             _write_worker_status(root, meeting_id, f"erro: {type(exc).__name__}", 0)
         return 1
     finally:
+        if follower:
+            follower.close()
         if codex_worker:
             codex_worker.stop()
         if service:
