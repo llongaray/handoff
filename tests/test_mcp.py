@@ -91,7 +91,8 @@ class McpServerTests(unittest.TestCase):
     def test_call_word_tolerates_transcription_errors(self):
         from aray_meeting.voz import called
 
-        for text in ("responde córdex.", "Codex, e aí?", "codecs", "ô assistente"):
+        for text in ("responde córdex.", "Codex, e aí?", "codecs", "ô assistente", "cotes", "Call dex, ajuda",
+                     "Chat, e o prazo?", "o bot sabe?", "pergunta pro GPT"):
             self.assertTrue(called(text), text)
         self.assertFalse(called("Vamos revisar o código das cores."))
 

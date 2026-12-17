@@ -47,10 +47,14 @@ def _plain(text: str) -> str:
     return "".join(c for c in unicodedata.normalize("NFKD", text.casefold()) if not unicodedata.combining(c))
 
 
+CALL_WORDS = re.compile(r"\b(codex|cotex|cotes|call[\s-]*dex|chat|bot|assistente|gpt)\b")
+
+
 def called(text: str) -> bool:
-    """A transcrição costuma deformar "Codex"; aceita as variações mais comuns."""
-    return any(word == "assistente" or difflib.SequenceMatcher(None, word, "codex").ratio() >= 0.72
-               for word in re.findall(r"[a-z]+", _plain(text)))
+    """Palavras que chamam o bot, mais as deformações comuns de "Codex" na transcrição."""
+    plain = _plain(text)
+    return CALL_WORDS.search(plain) is not None or any(
+        difflib.SequenceMatcher(None, word, "codex").ratio() >= 0.72 for word in re.findall(r"[a-z]+", plain))
 
 
 def draft_reply(rows: list[dict], user: str) -> str:
