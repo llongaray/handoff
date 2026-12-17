@@ -20,4 +20,3 @@
 - Voz local Piper pt-BR, imagem derivada do bot e `voiceAgentEnabled` no meeting-api.
 - Modos passivo, assistido e interativo; respostas redigidas pelo Claude sem ferramentas.
 - Legendas ao vivo do Teams como fonte da transcrição, com Whisper local como reserva (não homologado).
-- Microfone do bot no Teams: abre e fecha por Ctrl+Shift+M conforme o estado do botão, com registro (não homologado).
