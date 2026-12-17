@@ -21,6 +21,7 @@ from rich.table import Table
 from rich.text import Text
 
 from . import mcp_server as agent
+from . import voz
 from .config import load_config
 from .reports import format_time
 from .runtime import worker_is_running
@@ -29,7 +30,8 @@ from .service import MeetingService
 STT_HEALTH = "http://127.0.0.1:28083/health"
 KEYS = (("E", "entrar"), ("S", "sair da reunião"), ("L", "ligar"), ("D", "desligar"),
         ("A", "liberar/bloquear agente"), ("R", "relatórios"), ("F", "mostrar/ocultar falas"),
-        ("Q", "fechar painel"))
+        ("Q", "fechar painel"),
+        ("P", "falar texto"), ("G", "gerar resposta"), ("M", "modo"), ("X", "parar fala"))
 
 
 def _online(url: str) -> bool:
@@ -230,6 +232,65 @@ def _open_reports() -> str:
     return agent._with_meeting(open_folder)
 
 
+def _cycle_mode(console: Console) -> str:
+    current = agent._with_meeting(lambda _s, m: agent._meeting_state(m.id)["modo"])
+    following = agent.MODES[(agent.MODES.index(current) + 1) % len(agent.MODES)]
+    if following == "interativo":
+        if not _yes(console, "No modo interativo o bot responde sozinho quando chamam 'Codex'. Habilitar?"):
+            following = "passivo"
+        elif not agent._with_meeting(lambda _s, m: agent._meeting_state(m.id)["analise_externa"]):
+            return "Libere antes o texto da reunião ao agente (tecla A)."
+    return agent.definir_modo({"modo": following, "autorizado_pelo_usuario": True})
+
+
+def _say(text: str) -> str:
+    if agent._with_meeting(lambda _s, m: agent._meeting_state(m.id)["modo"]) == "passivo":
+        agent.definir_modo({"modo": "assistido", "autorizado_pelo_usuario": True})
+    return agent.falar({"texto": text, "aprovado_pelo_usuario": True})
+
+
+def _draft(root: Path) -> str:
+    def read(service, meeting):
+        agent._require_consent(meeting.id)
+        return service.store.all_segments(meeting.id)
+
+    return voz.draft_reply(agent._with_meeting(read), load_config(root)["app"]["local_user"])
+
+
+class AutoReply:
+    """Modo interativo: responde uma vez a cada chamada nova feita por outra pessoa."""
+
+    def __init__(self, root: Path):
+        self.root = root
+        self.seen: dict[str, int] = {}
+        self.ready_at = 0.0
+
+    def pending(self) -> bool:
+        config = load_config(self.root)
+        service = MeetingService(self.root, config)
+        try:
+            meeting = service.store.current_meeting()
+            if meeting is None:
+                return False
+            saved = _read_json(self.root / "data" / "agent-state.json").get(meeting.id, {})
+            rows = service.store.all_segments(meeting.id)
+        finally:
+            service.close()
+        newest = max((int(r["id"]) for r in rows), default=0)
+        previous = self.seen.get(meeting.id)
+        self.seen[meeting.id] = newest
+        if previous is None or saved.get("modo") != "interativo" or not saved.get("analise_externa"):
+            return False
+        bot = config["vexa"]["bot_name"].casefold()
+        asked = any(int(r["id"]) > previous and r["participant_id"].casefold() != bot and voz.called(r["text"])
+                    for r in rows)
+        return asked and time.monotonic() >= self.ready_at
+
+    def answer(self) -> str:
+        self.ready_at = time.monotonic() + 20
+        return agent.falar({"texto": _draft(self.root), "aprovado_pelo_usuario": True})
+
+
 def run(root: Path, *, once: bool = False, interval: float = 3.0, lines: int = 8) -> int:
     console = Console()
     if once or not sys.stdin.isatty():
@@ -237,6 +298,7 @@ def run(root: Path, *, once: bool = False, interval: float = 3.0, lines: int = 8
         return 0
     actions = Actions(root)
     shown = lines or 8
+    auto = AutoReply(root)
     while True:
         key = ""
         with Live(view(root, lines, actions.message, actions.busy, True), console=console, screen=True,
@@ -252,6 +314,8 @@ def run(root: Path, *, once: bool = False, interval: float = 3.0, lines: int = 8
                         else:
                             key = pressed.upper()
                         continue
+                    if time.monotonic() >= deadline and not actions.busy and auto.pending():
+                        actions.start("respondendo a quem chamou…", auto.answer)
                     current = (actions.message, actions.busy)
                     if time.monotonic() >= deadline or current != previous:
                         live.update(view(root, lines, actions.message, actions.busy, True), refresh=True)
@@ -279,6 +343,20 @@ def run(root: Path, *, once: bool = False, interval: float = 3.0, lines: int = 8
                 actions.message = _toggle_consent()
             elif key == "R":
                 actions.message = _open_reports()
+            elif key == "M":
+                actions.message = _cycle_mode(console)
+            elif key == "X":
+                actions.message = agent.parar_fala({})
+            elif key == "P":
+                text = console.input("Texto para o bot falar (Enter cancela): ").strip()
+                if text:
+                    actions.start("enviando a fala…", lambda: _say(text))
+            elif key == "G":
+                console.print("Redigindo a resposta…")
+                reply = _draft(root)
+                console.print(Panel(Text(_clean(reply)), title="Sugestão"))
+                if _yes(console, "Falar isto na reunião?"):
+                    actions.start("enviando a fala…", lambda: _say(reply))
         except (KeyboardInterrupt, EOFError):
             actions.message = "Operação cancelada."
         except Exception as exc:

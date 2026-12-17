@@ -14,3 +14,8 @@
 
 - Inicialização do repositório e exclusão preventiva de segredos, reuniões, áudio, bancos e logs.
 - Implementação incremental do núcleo local em andamento.
+
+## Voz do bot (ainda não homologada em reunião)
+
+- Voz local Piper pt-BR, imagem derivada do bot e `voiceAgentEnabled` no meeting-api.
+- Modos passivo, assistido e interativo; respostas redigidas pelo Claude sem ferramentas.

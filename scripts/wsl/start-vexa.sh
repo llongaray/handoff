@@ -5,6 +5,7 @@ vexa=/opt/aray-vexa
 project="$(cd "$(dirname "$(readlink -f "$0")")/../.." && pwd)"
 
 systemctl start docker.service
+bash "$project/scripts/wsl/setup-voz.sh"
 docker compose --env-file "$vexa/deploy/compose/.env" -p aray-vexa \
   -f "$vexa/deploy/compose/docker-compose.yml" \
   -f "$vexa/deploy/compose/docker-compose.aray-limits.yml" \

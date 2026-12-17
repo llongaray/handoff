@@ -15,6 +15,7 @@ from ctypes import wintypes
 from pathlib import Path
 from typing import Any
 
+from . import voz
 from .analysis import sanitize_external_text
 from .config import load_config
 from .reports import atomic_write
@@ -22,10 +23,6 @@ from .service import MeetingService
 
 ROOT = Path(__file__).resolve().parents[2]
 MODES = ("passivo", "assistido", "interativo")
-SPEECH_UNAVAILABLE = ("A fala na reunião ainda não está homologada nesta versão: nenhum áudio foi enviado. "
-                      "Você pode copiar a resposta e falá-la ou colá-la no chat.")
-
-
 class ToolError(Exception):
     pass
 
@@ -203,23 +200,42 @@ def definir_modo(args: dict[str, Any]) -> str:
 
     def save(_service, meeting):
         _update_state(meeting.id, modo=mode)
-        note = "" if mode == "passivo" else f" {SPEECH_UNAVAILABLE}"
+        note = " As respostas automáticas exigem o painel aberto." if mode == "interativo" else ""
         return f"Modo {mode} definido para '{meeting.title}'.{note}"
 
     return _with_meeting(save)
 
 
-def falar(args: dict[str, Any]) -> str:
-    def refuse(_service, meeting):
-        if _meeting_state(meeting.id)["modo"] == "passivo":
-            raise ToolError("Modo passivo: o agente apenas escuta e documenta")
-        raise ToolError(SPEECH_UNAVAILABLE)
+def _bot_record(service, meeting) -> str:
+    if meeting.status in {"completed", "interrompida"}:
+        raise ToolError("Não há reunião em andamento")
+    return service.store.integration(meeting.id)["external_id"]
 
-    return _with_meeting(refuse)
+
+def falar(args: dict[str, Any]) -> str:
+    def send(service, meeting):
+        mode = _meeting_state(meeting.id)["modo"]
+        if mode == "passivo":
+            raise ToolError("Modo passivo: o agente apenas escuta e documenta")
+        if mode == "assistido" and args.get("aprovado_pelo_usuario") is not True:
+            raise ToolError("Mostre o texto ao usuário e só envie depois da aprovação dele")
+        try:
+            return voz.speak(_bot_record(service, meeting), str(args.get("texto", "")))
+        except RuntimeError as exc:
+            raise ToolError(str(exc)) from None
+
+    return _with_meeting(send)
 
 
 def parar_fala(_args: dict[str, Any]) -> str:
-    return "Nenhuma fala em andamento: " + SPEECH_UNAVAILABLE
+    def stop(service, meeting):
+        try:
+            voz.publish(_bot_record(service, meeting), "speak_stop")
+        except RuntimeError as exc:
+            raise ToolError(str(exc)) from None
+        return "Pedido de parada enviado."
+
+    return _with_meeting(stop)
 
 
 def _tool(function, description: str, required: tuple[str, ...] = (), **properties: str) -> dict[str, Any]:
@@ -243,7 +259,8 @@ TOOLS = {
                                        ("autorizado_pelo_usuario",), autorizado_pelo_usuario="boolean"),
     "definir_modo": _tool(definir_modo, "Define passivo (padrão), assistido ou interativo.", ("modo",),
                           modo="string", autorizado_pelo_usuario="boolean"),
-    "falar": _tool(falar, "Fala um texto aprovado na reunião.", ("texto",), texto="string"),
+    "falar": _tool(falar, "Fala um texto aprovado na reunião.", ("texto",), texto="string",
+                   aprovado_pelo_usuario="boolean"),
     "parar_fala": _tool(parar_fala, "Interrompe a fala do bot."),
 }
 

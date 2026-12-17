@@ -1,0 +1,2 @@
+FROM vexaai/vexa-bot:v012
+ENV TTS_SERVICE_URL=http://aray-tts:8000

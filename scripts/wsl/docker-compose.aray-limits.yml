@@ -22,12 +22,21 @@ services:
       RUNTIME_BOT_MEMORY_MB: "1792"
       RUNTIME_AGENT_WORKER_CPU: "0.35"
       RUNTIME_AGENT_WORKER_MEMORY_MB: "768"
+      BROWSER_IMAGE: vexaai/vexa-bot:v012-aray
+  aray-tts:
+    image: aray-tts-piper:v0
+    restart: unless-stopped
+    networks: [vexa]
+    cpus: 1.0
+    mem_limit: 512m
   agent-api:
     cpus: 0.25
     mem_limit: 512m
   meeting-api:
     cpus: 0.30
     mem_limit: 512m
+    volumes:
+      - ./aray-invocation.py:/app/src/meeting_api/bot_spawn/invocation.py:ro
   gateway:
     cpus: 0.15
     mem_limit: 256m

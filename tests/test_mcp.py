@@ -26,6 +26,7 @@ class McpServerTests(unittest.TestCase):
         service = MeetingService(root, load_config(root))
         meeting = service.start_meeting("Fixture MCP", "vexa", "synthetic")
         service.add_segment(TranscriptSegment(meeting.id, "teams", 1, 2, "senha: abc123 no SIGA", "Alfa"))
+        service.store.save_integration(meeting.id, "vexa", "7", "teams", "n", "active")
         service.close()
 
     def test_content_requires_consent_and_is_sanitized(self):
@@ -42,7 +43,11 @@ class McpServerTests(unittest.TestCase):
         self.assertIn("Modo passivo", call("falar", texto="oi")[1])
         self.assertTrue(call("definir_modo", modo="interativo")[0])
         self.assertFalse(call("definir_modo", modo="assistido", autorizado_pelo_usuario=True)[0])
-        self.assertIn("não está homologada", call("falar", texto="oi")[1])
+        self.assertIn("aprovação", call("falar", texto="oi")[1])
+        with patch.object(mcp_server.voz, "publish") as publish:
+            self.assertFalse(call("falar", texto="Olá.", aprovado_pelo_usuario=True)[0])
+            self.assertTrue(call("falar", texto="Olá.", aprovado_pelo_usuario=True)[0])
+        self.assertEqual(1, publish.call_count)
 
     def test_panel_shows_meeting_and_strips_control_characters(self):
         from aray_meeting import painel
@@ -68,6 +73,20 @@ class McpServerTests(unittest.TestCase):
                 patch.object(painel.msvcrt, "kbhit", return_value=True), \
                 patch.object(painel.msvcrt, "getwch", side_effect=lambda: next(pressed)):
             self.assertEqual(0, painel.run(mcp_server.ROOT))
+
+    def test_interactive_reply_only_for_new_calls_from_others(self):
+        from aray_meeting import painel
+
+        call("definir_modo", modo="interativo", autorizado_pelo_usuario=True)
+        call("autorizar_analise_externa", autorizado_pelo_usuario=True)
+        auto = painel.AutoReply(mcp_server.ROOT)
+        self.assertFalse(auto.pending())
+        service = MeetingService(mcp_server.ROOT, load_config(mcp_server.ROOT))
+        meeting = service.store.current_meeting()
+        service.add_segment(TranscriptSegment(meeting.id, "teams", 5, 6, "Códex, qual o prazo?", "Beta"))
+        service.close()
+        self.assertTrue(auto.pending())
+        self.assertFalse(auto.pending())
 
     def test_join_without_authorization_is_refused(self):
         self.assertTrue(call("entrar_reuniao", url="https://teams.microsoft.com/meet/1")[0])
