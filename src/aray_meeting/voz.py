@@ -20,13 +20,21 @@ def publish(record_id: str, action: str, text: str = "") -> None:
     if not str(record_id).isdigit():
         raise RuntimeError("Identificador de reunião Vexa inválido")
     act = {"action": action, **({"text": text} if text else {})}
-    result = subprocess.run(
-        ["wsl.exe", "-d", "ARAY-Vexa", "-u", "root", "--exec", "/usr/bin/docker", "exec", "-i", "aray-vexa-redis-1",
-         "valkey-cli", "-x", "publish", f"bot_commands:meeting:{record_id}"],
-        input=json.dumps(act, ensure_ascii=False).encode("utf-8"), capture_output=True, timeout=45, check=False,
-        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-    if result.returncode:
-        raise RuntimeError("Não foi possível enviar o comando ao bot")
+    # O WSL desta máquina engasga por instantes. Só repete quando o comando não saiu (evita fala dupla).
+    for pause in (0, 3, 8):
+        time.sleep(pause)
+        try:
+            result = subprocess.run(
+                ["wsl.exe", "-d", "ARAY-Vexa", "-u", "root", "--exec", "/usr/bin/docker", "exec", "-i",
+                 "aray-vexa-redis-1", "valkey-cli", "-x", "publish", f"bot_commands:meeting:{record_id}"],
+                input=json.dumps(act, ensure_ascii=False).encode("utf-8"), capture_output=True, timeout=45,
+                check=False, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        except subprocess.TimeoutExpired:
+            raise RuntimeError("O WSL não respondeu; a fala pode não ter sido enviada") from None
+        if result.returncode == 0:
+            break
+    else:
+        raise RuntimeError("Não foi possível enviar o comando ao bot (WSL sem resposta)")
     if result.stdout.strip() in {b"0", b""}:
         raise RuntimeError("Nenhum bot está ouvindo esta reunião")
 

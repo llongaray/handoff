@@ -241,6 +241,15 @@ class VexaAdapterTests(unittest.TestCase):
             service.close()
             temporary.cleanup()
 
+    def test_speech_command_is_retried_only_when_it_did_not_leave(self) -> None:
+        from types import SimpleNamespace
+        from aray_meeting import voz
+
+        results = [SimpleNamespace(returncode=1, stdout=b""), SimpleNamespace(returncode=0, stdout=b"1")]
+        with patch.object(voz.subprocess, "run", side_effect=results) as run, patch.object(voz.time, "sleep"):
+            voz.publish("7", "speak", "olá")
+        self.assertEqual(2, run.call_count)
+
     def test_teams_caption_lines_are_parsed(self) -> None:
         from aray_meeting import legendas
 
