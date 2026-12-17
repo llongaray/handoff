@@ -32,4 +32,4 @@ Comandos: `meeting start|pause|resume|status|stop|devices|config|report|tasks|do
 .\aray
 ```
 
-Teclas: **E** entrar (pede o link e as autorizações; liga o ambiente se preciso), **S** sair, **L** ligar, **D** desligar, **A** liberar ou bloquear o texto ao agente, **R** abrir relatórios, **F** mostrar ou ocultar falas, **Q** fechar. Fechar o painel não encerra a reunião.
+Menu: **1** entrar, **2** sair, **3** trocar modo, **4** ativar Vexa e transcrição, **5** fechar. Na reunião: **P** falar, **G** sugerir resposta, **X** parar. Atalhos ocultos: **D** desligar, **A** liberar texto ao agente, **R** relatórios, **F** ocultar falas.

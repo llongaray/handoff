@@ -28,10 +28,15 @@ from .runtime import worker_is_running
 from .service import MeetingService
 
 STT_HEALTH = "http://127.0.0.1:28083/health"
-KEYS = (("E", "entrar"), ("S", "sair da reunião"), ("L", "ligar"), ("D", "desligar"),
-        ("A", "liberar/bloquear agente"), ("R", "relatórios"), ("F", "mostrar/ocultar falas"),
-        ("Q", "fechar painel"),
-        ("P", "falar texto"), ("G", "gerar resposta"), ("M", "modo"), ("X", "parar fala"))
+MENU = (("1", "Entrar em reunião"), ("2", "Sair da reunião"), ("3", "Trocar modo"),
+        ("4", "Ativar Vexa e transcrição"), ("5", "Fechar"))
+SPEECH_KEYS = (("P", "falar um texto"), ("G", "sugerir resposta"), ("X", "parar de falar"))
+NUMBERS = {"1": "E", "2": "S", "3": "M", "4": "L", "5": "Q"}
+# Cores em RGB fixo: o tema do terminal não as remapeia para tons ilegíveis.
+BADGE = "bold #000000 on #ffd700"
+LABEL = "bold #7fdbff"
+TEXT = "#ffffff"
+MUTED = "#c8c8c8"
 
 
 def _online(url: str) -> bool:
@@ -69,8 +74,8 @@ def _read_json(path: Path) -> dict:
 
 def _grid(rows: list[tuple[str, Text]]) -> Table:
     table = Table.grid(padding=(0, 2))
-    table.add_column(style="bold cyan", no_wrap=True)
-    table.add_column()
+    table.add_column(style=LABEL, no_wrap=True)
+    table.add_column(style=TEXT)
     for label, value in rows:
         table.add_row(label, value)
     return table
@@ -80,6 +85,24 @@ def _flag(on: bool, yes: str, no: str) -> Text:
     return Text(f"● {yes}", "bold green") if on else Text(f"○ {no}", "bold red")
 
 
+def _menu(live: bool) -> Panel:
+    menu = Text()
+    for number, label in MENU:
+        menu.append(f" {number} ", BADGE)
+        menu.append(f" {label}\n", f"bold {TEXT}")
+    if live:
+        for key, label in SPEECH_KEYS:
+            menu.append(f" {key} ", BADGE)
+            menu.append(f" {label}   ", TEXT)
+    menu.rstrip()
+    return Panel(menu, title="Menu — tecle o número", border_style="#ffd700")
+
+
+def _timestamp(seconds: float) -> str:
+    # Reuniões antigas guardaram horário absoluto; mostra a hora do dia nesses casos.
+    return datetime.fromtimestamp(seconds).strftime("%H:%M:%S") if seconds > 1e9 else format_time(seconds)
+
+
 def view(root: Path, lines: int = 8, message: str = "", busy: str = "", keys: bool = False) -> Group:
     config = load_config(root)
     vexa = _online(config["vexa"]["base_url"].rstrip("/") + "/health")
@@ -87,15 +110,18 @@ def view(root: Path, lines: int = 8, message: str = "", busy: str = "", keys: bo
     ram = Text(f"{free:.1f} de {total:.1f} GB livres", "yellow" if free < 1.5 else "green")
     if free < 1.5:
         ram.append("  pouca memória: feche programas", "bold yellow")
-    parts = [Panel(_grid([("Vexa", _flag(vexa, "no ar", "desligado — tecle L")),
+    parts = [Panel(_grid([("Vexa", _flag(vexa, "no ar", "desligado — tecle 4")),
                           ("Transcrição", _flag(_online(STT_HEALTH), "no ar", "desligada")),
                           ("Memória", ram)]),
-                   title=f"ARAY Meeting Assistant  {datetime.now():%H:%M:%S}", border_style="blue")]
+                   title=f"ARAY Meeting Assistant  {datetime.now():%H:%M:%S}", border_style="#7fdbff")]
     service = MeetingService(root, config)
     try:
         meeting = service.store.current_meeting() or next(iter(service.store.list_meetings()), None)
+        running_now = meeting is not None and meeting.status not in {"completed", "interrompida"}
+        if keys:
+            parts.append(_menu(running_now))
         if meeting is None:
-            parts.append(Panel("Nenhuma reunião registrada. Tecle E para entrar em uma.", title="Reunião"))
+            parts.append(Panel("Nenhuma reunião registrada. Tecle 1 para entrar em uma.", title="Reunião"))
         else:
             integration = service.store.integration(meeting.id) or {}
             saved = _read_json(root / "data" / "agent-state.json").get(meeting.id, {})
@@ -109,7 +135,7 @@ def view(root: Path, lines: int = 8, message: str = "", busy: str = "", keys: bo
             live = meeting.status not in {"completed", "interrompida"}
             parts.append(Panel(_grid([
                 ("Título", Text(_clean(meeting.title), "bold")),
-                ("Situação", Text("EM ANDAMENTO" if live else "encerrada", "bold green" if live else "dim")),
+                ("Situação", Text("EM ANDAMENTO" if live else "encerrada", "bold #00ff7f" if live else MUTED)),
                 ("Bot", Text(integration.get("status") or "nenhum (simulação ou captura local, sem Teams)")),
                 ("Worker", Text(worker)),
                 ("Modo", Text(saved.get("modo", "passivo"))),
@@ -117,31 +143,25 @@ def view(root: Path, lines: int = 8, message: str = "", busy: str = "", keys: bo
                 ("Contagens", Text(f"falas {len(segments)} · decisões {len(state.decisions)} · tarefas "
                                    f"{len(state.tasks)} · riscos {len(state.risks)} · incidentes "
                                    f"{len(state.incidents)}")),
-            ]), title="Reunião", border_style="green" if live else "white"))
+            ]), title="Reunião", border_style="#00ff7f" if live else MUTED))
             speech = Text()
             if lines <= 0:
-                speech.append("ocultas", "dim")
+                speech.append("ocultas", MUTED)
             elif not segments:
-                speech.append("ainda sem falas", "dim")
+                speech.append("ainda sem falas", MUTED)
             else:
                 for row in segments[-lines:]:
-                    speech.append(f"{format_time(row['start_seconds'])} ", "dim")
-                    speech.append(f"{_clean(row['participant_id'])}: ", "bold magenta")
-                    speech.append(f"{_clean(row['text'])}\n")
+                    speech.append(f"{_timestamp(row['start_seconds'])} ", MUTED)
+                    speech.append(f"{_clean(row['participant_id'])}: ", "bold #ffb3ff")
+                    speech.append(f"{_clean(row['text'])}\n", TEXT)
                 speech.rstrip()
-            parts.append(Panel(speech, title="Últimas falas", border_style="magenta"))
+            parts.append(Panel(speech, title="Últimas falas", border_style="#ffb3ff"))
     finally:
         service.close()
     if busy:
-        parts.append(Text(f"⏳ {busy}", "bold yellow"))
+        parts.append(Text(f"⏳ {busy}", "bold #ffd700"))
     if message:
         parts.append(Panel(Text(_clean_block(message)), title="Aviso", border_style="yellow"))
-    if keys:
-        footer = Text()
-        for key, label in KEYS:
-            footer.append(f" {key} ", "bold black on cyan")
-            footer.append(f" {label}   ")
-        parts.append(footer)
     return Group(*parts)
 
 
@@ -291,13 +311,13 @@ class AutoReply:
         return agent.falar({"texto": _draft(self.root), "aprovado_pelo_usuario": True})
 
 
-def run(root: Path, *, once: bool = False, interval: float = 3.0, lines: int = 8) -> int:
+def run(root: Path, *, once: bool = False, interval: float = 3.0, lines: int = 6) -> int:
     console = Console()
     if once or not sys.stdin.isatty():
         console.print(view(root, lines))
         return 0
     actions = Actions(root)
-    shown = lines or 8
+    shown = lines or 6
     auto = AutoReply(root)
     while True:
         key = ""
@@ -312,7 +332,7 @@ def run(root: Path, *, once: bool = False, interval: float = 3.0, lines: int = 8
                         if pressed in ("\x00", "\xe0"):
                             msvcrt.getwch()
                         else:
-                            key = pressed.upper()
+                            key = NUMBERS.get(pressed, pressed.upper())
                         continue
                     if time.monotonic() >= deadline and not actions.busy and auto.pending():
                         actions.start("respondendo a quem chamou…", auto.answer)

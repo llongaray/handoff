@@ -67,7 +67,7 @@ class McpServerTests(unittest.TestCase):
     def test_panel_keys_toggle_speech_and_quit(self):
         from aray_meeting import painel
 
-        pressed = iter(["f", "q"])
+        pressed = iter(["f", "5"])
         with patch.object(painel, "_online", return_value=False), \
                 patch.object(painel.sys.stdin, "isatty", return_value=True), \
                 patch.object(painel.msvcrt, "kbhit", return_value=True), \
