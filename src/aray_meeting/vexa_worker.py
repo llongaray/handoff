@@ -64,6 +64,7 @@ def worker_main(project_root: Path, meeting_id: str) -> int:
         next_report = int(config["analysis"]["report_interval_seconds"])
         next_decisions = int(config["analysis"]["decisions_interval_seconds"])
         failures = 0
+        meeting_epoch = datetime.fromisoformat(meeting.started_at).timestamp()
         stopping_since: float | None = None
         _write_worker_status(root, meeting_id, "conectando ao Vexa", 0)
 
@@ -91,9 +92,12 @@ def worker_main(project_root: Path, meeting_id: str) -> int:
                 for item in segments:
                     speaker = item.speaker.strip() if item.speaker and item.speaker.strip() else "PARTICIPANTE NÃO IDENTIFICADO"
                     speaker = config["vexa"].get("speaker_names", {}).get(speaker, speaker)
+                    # O Vexa ao vivo envia horário absoluto (epoch); os relatórios usam tempo desde o início.
+                    offset = meeting_epoch if item.start > 1e9 else 0.0
+                    start = max(0.0, item.start - offset)
                     service.add_segment(TranscriptSegment(
-                        meeting_id=meeting_id, channel="teams", start_seconds=item.start,
-                        end_seconds=item.end, text=item.text, participant_id=speaker,
+                        meeting_id=meeting_id, channel="teams", start_seconds=start,
+                        end_seconds=max(start, item.end - offset), text=item.text, participant_id=speaker,
                         confidence=item.confidence, language=item.language,
                     ))
                 elapsed = time.monotonic() - start

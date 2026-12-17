@@ -241,6 +241,35 @@ class VexaAdapterTests(unittest.TestCase):
             service.close()
             temporary.cleanup()
 
+    def test_absolute_segment_times_become_relative_to_meeting_start(self) -> None:
+        temporary = tempfile.TemporaryDirectory()
+        root = Path(temporary.name)
+        service = MeetingService(root, copy_config())
+        meeting = service.start_meeting("Fixture horario", "vexa", "synthetic")
+        service.store.save_integration(meeting.id, "vexa", "r", "teams", "n", "requested")
+        from datetime import datetime
+        from aray_meeting import vexa_worker
+
+        begin = datetime.fromisoformat(meeting.started_at).timestamp() + 65
+
+        class FakeClient:
+            def __init__(self, *args, **kwargs):
+                pass
+
+            def transcript(self, _record_id):
+                return ({}, [VexaTranscript("s", begin, begin + 2, "trecho", None, "pt", None)])
+
+            def meeting(self, _record_id):
+                return {"status": "completed"}
+
+        with patch.object(vexa_worker, "VexaClient", FakeClient):
+            vexa_worker.worker_main(root, meeting.id)
+        try:
+            self.assertEqual(65, round(service.store.all_segments(meeting.id)[0]["start_seconds"]))
+        finally:
+            service.close()
+            temporary.cleanup()
+
     def test_synthetic_vexa_worker_persists_transcript_and_finalizes_reports(self) -> None:
         temporary = tempfile.TemporaryDirectory()
         root = Path(temporary.name)
