@@ -11,6 +11,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
+from . import legendas
 from .config import load_config
 from .domain import TranscriptSegment
 from .reports import atomic_write
@@ -66,6 +67,7 @@ def worker_main(project_root: Path, meeting_id: str) -> int:
         failures = 0
         meeting_epoch = datetime.fromisoformat(meeting.started_at).timestamp()
         stopping_since: float | None = None
+        captions_since, using_captions = "24h", False
         _write_worker_status(root, meeting_id, "conectando ao Vexa", 0)
 
         while True:
@@ -89,7 +91,16 @@ def worker_main(project_root: Path, meeting_id: str) -> int:
                                                str(platform), str(native_id) if native_id else None,
                                                "stopping" if stopping and not terminal else remote_status,
                                                codex_authorized=bool(integration.get("codex_authorized")))
-                for item in segments:
+                # Legendas do Teams, quando existem, substituem o Whisper local: mais rápidas e precisas.
+                for moment, name, text, stamp in legendas.read(integration["external_id"], captions_since):
+                    captions_since, using_captions = stamp, True
+                    start = max(0.0, moment - meeting_epoch)
+                    service.add_segment(TranscriptSegment(
+                        meeting_id=meeting_id, channel="teams", start_seconds=start, end_seconds=start,
+                        text=text, participant_id=config["vexa"].get("speaker_names", {}).get(name, name)
+                        or "PARTICIPANTE NÃO IDENTIFICADO", language="pt",
+                    ))
+                for item in ([] if using_captions else segments):
                     speaker = item.speaker.strip() if item.speaker and item.speaker.strip() else "PARTICIPANTE NÃO IDENTIFICADO"
                     speaker = config["vexa"].get("speaker_names", {}).get(speaker, speaker)
                     # O Vexa ao vivo envia horário absoluto (epoch); os relatórios usam tempo desde o início.
@@ -113,7 +124,9 @@ def worker_main(project_root: Path, meeting_id: str) -> int:
                         if latest:
                             service.store.enqueue_analysis(meeting_id, latest, latest, "consolidation")
                         next_decisions = elapsed + int(config["analysis"]["decisions_interval_seconds"])
-                _write_worker_status(root, meeting_id, remote_status, service.store.totals(meeting_id)["segments"])
+                source = "legendas do Teams" if using_captions else "Whisper local"
+                _write_worker_status(root, meeting_id, f"{remote_status} · {source}",
+                                     service.store.totals(meeting_id)["segments"])
                 if terminal:
                     break
                 # Após pedir a saída, aguarda o Vexa confirmar os segmentos finais (teto de 90 s).

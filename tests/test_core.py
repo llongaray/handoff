@@ -241,6 +241,16 @@ class VexaAdapterTests(unittest.TestCase):
             service.close()
             temporary.cleanup()
 
+    def test_teams_caption_lines_are_parsed(self) -> None:
+        from aray_meeting import legendas
+
+        rows = legendas.parse(
+            "2026-01-02T10:00:01.500000000Z [bot] teams-caption stable Alfa | Org: Codex, qual o prazo?\n"
+            "2026-01-02T10:00:02Z [bot] teams-caption partial Alfa: incompleto\n")
+        self.assertEqual(1, len(rows))
+        self.assertEqual(("Alfa | Org", "Codex, qual o prazo?"), rows[0][1:3])
+        self.assertAlmostEqual(0.5, rows[0][0] % 1, places=3)
+
     def test_absolute_segment_times_become_relative_to_meeting_start(self) -> None:
         temporary = tempfile.TemporaryDirectory()
         root = Path(temporary.name)
