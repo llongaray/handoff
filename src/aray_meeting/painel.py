@@ -55,8 +55,9 @@ def _read_json(path: Path) -> dict:
 def render(root: Path, lines: int = 8) -> str:
     config = load_config(root)
     gateway = config["vexa"]["base_url"].rstrip("/") + "/health"
+    vexa_online = _online(gateway)
     out = [f"ARAY Meeting Assistant — painel  {datetime.now():%H:%M:%S}", "",
-           f"Vexa:          {'no ar' if _online(gateway) else 'DESLIGADO'}",
+           f"Vexa:          {'no ar' if vexa_online else 'DESLIGADO (ligue com: .\\scripts\\aray-vexa.ps1 start)'}",
            f"Transcrição:   {'no ar' if _online(STT_HEALTH) else 'DESLIGADA'}",
            f"RAM livre:     {_free_ram()}", ""]
     service = MeetingService(root, config)
@@ -73,7 +74,7 @@ def render(root: Path, lines: int = 8) -> str:
         if worker_is_running(root):
             worker = heartbeat.get("state", "ativo") if heartbeat.get("meeting_id") == meeting.id else "ativo"
         out += [f"Reunião:       {_clean(meeting.title)}  [{meeting.status}]",
-                f"Bot:           {integration.get('status', 'sem bot')}",
+                f"Bot:           {integration.get('status') or 'nenhum: esta é uma simulação ou captura local, sem Teams'}",
                 f"Worker:        {worker}",
                 f"Modo:          {agent.get('modo', 'passivo')}",
                 f"Agente lê:     {'sim' if agent.get('analise_externa') else 'não'}",
@@ -96,7 +97,7 @@ def run(root: Path, *, once: bool = False, interval: float = 5.0, lines: int = 8
     try:
         while True:
             screen = render(root, lines)
-            print(f"\033[2J\033[H{screen}\n\nCtrl+C para sair (a reunião continua).", flush=True)
+            print(f"\033[2J\033[3J\033[H{screen}\n\nCtrl+C fecha só o painel.", flush=True)
             time.sleep(max(2.0, interval))
     except KeyboardInterrupt:
         return 0
